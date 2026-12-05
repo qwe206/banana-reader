@@ -261,9 +261,22 @@
             ['perspective', 'none'],
             ['contain', 'none']
         ];
+        let savedRootInline = null;
+
+        function saveInlineProps(el, keys) {
+            return keys.map(k => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]);
+        }
+        function restoreInlineProps(el, saved) {
+            if (!el || !saved) return;
+            for (const [k, val, pri] of saved) {
+                if (val) el.style.setProperty(k, val, pri);
+                else el.style.removeProperty(k);
+            }
+        }
 
         function syncStatusBarColor(onMode) {
             let meta = document.querySelector('meta[name="theme-color"]');
+            const keys = ['background-color', ...ROOT_LOCK_PROPS.map(([k]) => k)];
             if (onMode) {
                 if (!meta) {
                     meta = document.createElement('meta');
@@ -272,6 +285,12 @@
                     origThemeColor = '';
                 } else if (origThemeColor === null) {
                     origThemeColor = meta.getAttribute('content') || '';
+                }
+                if (!savedRootInline) {
+                    savedRootInline = {
+                        html: saveInlineProps(document.documentElement, keys),
+                        body: saveInlineProps(document.body, keys)
+                    };
                 }
                 meta.setAttribute('content', currentBaseBg);
                 document.documentElement.style.setProperty('background-color', currentBaseBg, 'important');
@@ -286,11 +305,10 @@
                     else meta.remove();
                     origThemeColor = null;
                 }
-                document.documentElement.style.removeProperty('background-color');
-                document.body.style.removeProperty('background-color');
-                for (const [k] of ROOT_LOCK_PROPS) {
-                    document.documentElement.style.removeProperty(k);
-                    document.body.style.removeProperty(k);
+                if (savedRootInline) {
+                    restoreInlineProps(document.documentElement, savedRootInline.html);
+                    restoreInlineProps(document.body, savedRootInline.body);
+                    savedRootInline = null;
                 }
             }
         }
@@ -447,7 +465,7 @@
                 <div class="sf-sec-title">本地高清背景（<span id="sf-bg-cnt">0</span> / ${MAX_BG}）</div>
                 <div class="sf-bg-grid" id="sf-bg-grid"></div>
                 <input type="file" name="bgFile" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
-                <p class="sf-note" id="sf-bg-status">点击已导入图片即可切换并同步界面配色，点右上角图标删除，点“色彩”里的预设纸色可切回纯色。</p>
+                <p class="sf-note">点击已导入图片即可切换并同步界面配色，点右上角图标删除，点“色彩”里的预设纸色可切回纯色。</p>
             </div>
             <div class="sf-pane" data-pane="pref">
                 <label class="sf-switch-row">
@@ -532,11 +550,34 @@
             }
         }
 
-        const FORM_LOCK_KEYS = ['display', 'visibility', 'opacity', 'position', 'top', 'bottom', 'left', 'right', 'height', 'transform', 'z-index'];
+        const FORM_STATIC_PROPS = [
+            ['display', 'block'],
+            ['visibility', 'visible'],
+            ['opacity', '1'],
+            ['position', 'fixed'],
+            ['top', 'auto'],
+            ['left', '0px'],
+            ['right', '0px'],
+            ['height', 'auto'],
+            ['transform', 'none'],
+            ['z-index', '95']
+        ];
+        const FORM_LOCK_KEYS = [...FORM_STATIC_PROPS.map(([k]) => k), 'bottom'];
+        let savedFormInline = null;
+        let lastFormBot = '';
+        let lastDockBot = '';
+
+        function lockFormInline(form) {
+            if (!form) return;
+            if (!savedFormInline) savedFormInline = saveInlineProps(form, FORM_LOCK_KEYS);
+            for (const [k, v] of FORM_STATIC_PROPS) form.style.setProperty(k, v, 'important');
+        }
         function clearFormInline() {
             const form = document.getElementById('form_sheld');
-            if (!form) return;
-            FORM_LOCK_KEYS.forEach(p => form.style.removeProperty(p));
+            if (form && savedFormInline) restoreInlineProps(form, savedFormInline);
+            savedFormInline = null;
+            lastFormBot = '';
+            lastDockBot = '';
         }
 
         function syncBottomDockPos() {
@@ -548,17 +589,11 @@
             if (vv && ih - vv.height > 100) {
                 gap = Math.max(0, Math.round(ih - (vv.height + (vv.offsetTop || 0))));
             }
-            form.style.setProperty('display', 'block', 'important');
-            form.style.setProperty('visibility', 'visible', 'important');
-            form.style.setProperty('opacity', '1', 'important');
-            form.style.setProperty('position', 'fixed', 'important');
-            form.style.setProperty('top', 'auto', 'important');
-            form.style.setProperty('left', '0px', 'important');
-            form.style.setProperty('right', '0px', 'important');
-            form.style.setProperty('height', 'auto', 'important');
-            form.style.setProperty('transform', 'none', 'important');
-            form.style.setProperty('z-index', '95', 'important');
-            form.style.setProperty('bottom', gap + 'px', 'important');
+            const formBot = gap + 'px';
+            if (lastFormBot !== formBot) {
+                lastFormBot = formBot;
+                form.style.setProperty('bottom', formBot, 'important');
+            }
             const sendForm = document.getElementById('send_form');
             const qrBar = document.getElementById('qr--bar');
             let rawH = sendForm ? sendForm.getBoundingClientRect().height : (form.getBoundingClientRect().height || 52);
@@ -566,8 +601,12 @@
                 rawH += qrBar.getBoundingClientRect().height;
             }
             const formH = Math.min(Math.max(44, Math.round(rawH || 52)), Math.round(ih * 0.48));
-            dock.style.setProperty('top', 'auto', 'important');
-            dock.style.setProperty('bottom', (gap + formH) + 'px', 'important');
+            const dockBot = (gap + formH) + 'px';
+            if (lastDockBot !== dockBot) {
+                lastDockBot = dockBot;
+                dock.style.setProperty('top', 'auto', 'important');
+                dock.style.setProperty('bottom', dockBot, 'important');
+            }
         }
 
         function setTopBar(open) {
@@ -586,6 +625,7 @@
             if (show) {
                 document.body.classList.remove('sf-top-open');
                 lockSheldHeight(true);
+                lockFormInline(form);
                 syncBottomDockPos();
                 requestAnimationFrame(syncBottomDockPos);
                 setTimeout(syncBottomDockPos, 60);
@@ -609,7 +649,7 @@
             lastBarCloseTime = Date.now();
             const openDrawers = openDrawerList();
             if (openDrawers.length) {
-                openDrawers.forEach(dc => dc.parentElement?.querySelector('.drawer-toggle')?.click());
+                openDrawers.forEach(dc => dc.closest('.drawer')?.querySelector('.drawer-toggle')?.click());
             }
             setTopBar(false);
             setBotBar(false);
@@ -912,7 +952,7 @@
                         const docCs = doc.defaultView?.getComputedStyle(doc.documentElement);
                         const bodyCs = doc.defaultView?.getComputedStyle(doc.body);
                         const baseStyle = document.createElement('style');
-                        baseStyle.textContent = `:host{display:block;contain:strict;background:${bodyCs?.backgroundColor || docCs?.backgroundColor || 'transparent'};color:${bodyCs?.color || 'inherit'};font:${bodyCs?.font || 'inherit'};}`;
+                        baseStyle.textContent = `:host{contain:content;background:${bodyCs?.backgroundColor || docCs?.backgroundColor || 'transparent'};color:${bodyCs?.color || 'inherit'};font:${bodyCs?.font || 'inherit'};}`;
                         sr.appendChild(baseStyle);
 
                         doc.querySelectorAll('style, link[rel="stylesheet"]').forEach(st => {
@@ -1190,7 +1230,6 @@
         /* ---- 外观与设置控制 ---- */
         function applyAppearance() {
             const rootStyle = document.documentElement.style;
-            const bodyStyle = document.body.style;
             const selBg = backgrounds.find(b => b.id === settings.backgroundId);
             const useImg = !!(selBg && settings.backgroundEnabled);
             currentBaseBg = useImg ? (selBg.avgColor || settings.paper) : settings.paper;
@@ -1207,18 +1246,15 @@
             rootStyle.setProperty('--sf-accent-soft', pal.accentSoft);
             rootStyle.setProperty('--sf-border', pal.border);
             rootStyle.setProperty('--sf-border-strong', pal.borderStrong);
+            rootStyle.setProperty('--sf-font-size', settings.fontSize + 'px');
+            rootStyle.setProperty('--sf-line-height', String(settings.lineHeight));
+            rootStyle.setProperty('--sf-para-gap', settings.paraGap + 'em');
+            rootStyle.setProperty('--sf-side-space', settings.sideSpace + 'px');
+            rootStyle.setProperty('--sf-top-space', settings.topSpace + 'px');
+            rootStyle.setProperty('--sf-bottom-space', settings.bottomSpace + 'px');
 
-            bodyStyle.setProperty('--sf-paper', settings.paper);
-            bodyStyle.setProperty('--sf-ink', settings.ink);
-            bodyStyle.setProperty('--sf-font-size', settings.fontSize + 'px');
-            bodyStyle.setProperty('--sf-line-height', String(settings.lineHeight));
-            bodyStyle.setProperty('--sf-para-gap', settings.paraGap + 'em');
-            bodyStyle.setProperty('--sf-side-space', settings.sideSpace + 'px');
-            bodyStyle.setProperty('--sf-top-space', settings.topSpace + 'px');
-            bodyStyle.setProperty('--sf-bottom-space', settings.bottomSpace + 'px');
-
-            if (useImg) bodyStyle.setProperty('--sf-bg-img', `url("${selBg.url}")`);
-            else bodyStyle.removeProperty('--sf-bg-img');
+            if (useImg) rootStyle.setProperty('--sf-bg-img', `url("${selBg.url}")`);
+            else rootStyle.removeProperty('--sf-bg-img');
 
             fab.hidden = !!settings.hideFloat;
             if (enabled) syncStatusBarColor(true);
@@ -1228,11 +1264,11 @@
 
         function syncSettingsUI() {
             const pill = setDlg.querySelector('[data-act="toggle-mode"]');
-            pill.textContent = enabled ? '退出阅读' : '进入阅读';
+            setText(pill, enabled ? '退出阅读' : '进入阅读');
             pill.classList.toggle('is-exit', enabled);
 
-            setDlg.querySelector('[name="paper"]').value = settings.paper;
-            setDlg.querySelector('[name="ink"]').value = settings.ink;
+            setDlg.querySelector('[name="paper"]').value = rgbToHex(...hexToRgb(settings.paper));
+            setDlg.querySelector('[name="ink"]').value = rgbToHex(...hexToRgb(settings.ink));
             setDlg.querySelector('[name="hideFloat"]').checked = !!settings.hideFloat;
             setDlg.querySelector('[data-out="fontSize"]').textContent = settings.fontSize + 'px';
             setDlg.querySelector('[data-out="lineHeight"]').textContent = settings.lineHeight.toFixed(1);
@@ -1402,18 +1438,18 @@
                 const ms = new Date(msg.gen_finished) - new Date(msg.gen_started);
                 if (Number.isFinite(ms) && ms >= 0) tStr = `${(ms / 1000).toFixed(1)}s`;
             }
-            infoDlg.querySelector('[data-timer]').textContent = tStr || '暂无';
+            setText(infoDlg.querySelector('[data-timer]'), tStr || '暂无');
 
             const tok = infoMessage.querySelector('.tokenCounterDisplay')?.textContent?.trim()
                 || (msg?.extra?.token_count != null ? String(msg.extra.token_count) : '');
-            infoDlg.querySelector('[data-tokens]').textContent = tok || '暂无';
+            setText(infoDlg.querySelector('[data-tokens]'), tok || '暂无');
 
             const swIdx = msg?.swipe_id ?? 0;
             const swTot = Math.max(1, msg?.swipes?.length || 1);
-            infoDlg.querySelector('[data-swipe]').textContent = `${swIdx + 1} / ${swTot}`;
+            setText(infoDlg.querySelector('[data-swipe]'), `${swIdx + 1} / ${swTot}`);
 
             const thinking = infoMessage.dataset.reasoningState === 'thinking';
-            infoDlg.querySelector('[data-state]').textContent = thinking ? '思考中…' : '';
+            setText(infoDlg.querySelector('[data-state]'), thinking ? '思考中…' : '');
 
             const reasoning = infoMessage.querySelector('.mes_reasoning')?.textContent?.trim() || msg?.extra?.reasoning || '';
             const box = infoDlg.querySelector('.sf-reasoning-box');
@@ -1580,10 +1616,9 @@
         wandEntry.addEventListener('click', openSettings);
 
         const mountEntries = () => {
-            const extSettings = document.querySelector('#extensions_settings');
-            if (extSettings && !extBox.isConnected) extSettings.appendChild(extBox);
-            const menu = document.querySelector('#extensionsMenu');
-            if (menu && !wandEntry.isConnected) menu.appendChild(wandEntry);
+            if (extBox.isConnected && wandEntry.isConnected) return;
+            if (!extBox.isConnected) document.querySelector('#extensions_settings')?.appendChild(extBox);
+            if (!wandEntry.isConnected) document.querySelector('#extensionsMenu')?.appendChild(wandEntry);
         };
         mountEntries();
         new MutationObserver(mountEntries).observe(document.body, { childList: true, subtree: true });
@@ -1594,10 +1629,7 @@
             seeking = true;
             const list = messages();
             const t = list[Number(prog.value)];
-            if (t) {
-                applyColumnsTo(t);
-                dock.querySelector('#sf-dock-chap').textContent = formatDockProgress(t, t === active ? page : 0, list);
-            }
+            if (t) setText(dock.querySelector('#sf-dock-chap'), formatDockProgress(t, t === active ? page : 0, list));
         });
         prog.addEventListener('change', () => {
             seeking = false; cancelTurn();

@@ -59,10 +59,7 @@ body.sf-reading.sf-kb-open {
 /* ---- 阅读主容器 ---- */
 html.sf-lock body.sf-reading #sheld {
     position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
-    right: 0 !important;
-    bottom: 0 !important;
+    inset: 0 !important;
     width: 100vw !important;
     max-width: none !important;
     height: 100dvh !important;
@@ -84,8 +81,7 @@ html.sf-lock body.sf-reading #sheld {
     box-sizing: border-box !important;
 }
 
-body.sf-reading #chat,
-body.sf-reading .sf-chat-clone {
+body.sf-reading :is(#chat, .sf-chat-clone) {
     position: absolute !important;
     inset: 0 !important;
     display: grid !important;
@@ -115,7 +111,7 @@ body.sf-reading #chat > :not(.sf-active):not(.sf-preload):not(#sf-header):not(#s
     display: none !important;
 }
 
-/* ---- 页眉与页脚（不覆盖正文字体，继承酒馆原生或美化字体） ---- */
+/* ---- 页眉与页脚（继承正文及酒馆全局字体） ---- */
 #sf-header,
 #sf-footer {
     display: none;
@@ -134,8 +130,7 @@ body.sf-reading .sf-chat-clone > .sf-header-clone {
     pointer-events: none !important;
     z-index: 5 !important;
 }
-body.sf-reading #sf-heading,
-body.sf-reading .sf-heading-clone {
+body.sf-reading :is(#sf-heading, .sf-heading-clone) {
     flex: 1 !important;
     min-width: 0 !important;
     overflow: hidden !important;
@@ -147,8 +142,7 @@ body.sf-reading .sf-heading-clone {
     opacity: 0.62 !important;
     pointer-events: none !important;
 }
-body.sf-reading #sf-info-btn,
-body.sf-reading .sf-info-btn-clone {
+body.sf-reading :is(#sf-info-btn, .sf-info-btn-clone) {
     display: grid !important;
     place-items: center !important;
     flex: 0 0 38px !important;
@@ -163,8 +157,7 @@ body.sf-reading .sf-info-btn-clone {
     pointer-events: auto !important;
     cursor: pointer !important;
 }
-#sf-info-btn svg,
-.sf-info-btn-clone svg {
+:is(#sf-info-btn, .sf-info-btn-clone) svg {
     width: 20px;
     height: 20px;
     pointer-events: none;
@@ -191,10 +184,8 @@ body.sf-reading .sf-chat-clone > .sf-footer-clone {
     pointer-events: none !important;
 }
 
-/* ---- 正文楼层原地分栏 + 邻章预渲染（零节点搬移，确保前端卡片与正则提前完整渲染） ---- */
-body.sf-reading #chat > .mes.sf-active,
-body.sf-reading #chat > .mes.sf-preload,
-body.sf-reading .sf-chat-clone > .mes.sf-active {
+/* ---- 正文楼层原地分栏 + 邻章预渲染 ---- */
+body.sf-reading :is(#chat, .sf-chat-clone) > .mes:is(.sf-active, .sf-preload) {
     grid-row: 2 !important;
     grid-column: 1 !important;
     display: block !important;
@@ -222,39 +213,23 @@ body.sf-reading #chat > .mes.sf-preload {
     user-select: none !important;
 }
 
-body.sf-reading #chat .mes.sf-active::before,
-body.sf-reading #chat .mes.sf-active::after,
-body.sf-reading #chat .mes.sf-active .mes_block::before,
-body.sf-reading #chat .mes.sf-active .mes_block::after,
-body.sf-reading #chat .mes.sf-preload::before,
-body.sf-reading #chat .mes.sf-preload::after,
-body.sf-reading #chat .mes.sf-preload .mes_block::before,
-body.sf-reading #chat .mes.sf-preload .mes_block::after,
-body.sf-reading .sf-chat-clone .mes.sf-active::before,
-body.sf-reading .sf-chat-clone .mes.sf-active::after,
-body.sf-reading .sf-chat-clone .mes.sf-active .mes_block::before,
-body.sf-reading .sf-chat-clone .mes.sf-active .mes_block::after {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload)::before,
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload)::after,
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block::before,
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block::after {
     display: none !important;
 }
 
-body.sf-reading #chat .mes.sf-active > :not(.mes_block),
-body.sf-reading #chat .mes.sf-active .mes_block > :not(.mes_text),
-body.sf-reading #chat .mes.sf-preload > :not(.mes_block),
-body.sf-reading #chat .mes.sf-preload .mes_block > :not(.mes_text),
-body.sf-reading .sf-chat-clone .mes.sf-active > :not(.mes_block),
-body.sf-reading .sf-chat-clone .mes.sf-active .mes_block > :not(.mes_text) {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) > :not(.mes_block),
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block > :not(.mes_text) {
     display: none !important;
 }
 
-body.sf-reading .mes_reasoning_details,
-body.sf-reading .mes_reasoning_header,
-body.sf-reading .mes_reasoning_content {
+body.sf-reading :is(.mes_reasoning_details, .mes_reasoning_header, .mes_reasoning_content) {
     display: none !important;
 }
 
-body.sf-reading #chat .mes.sf-active .mes_block,
-body.sf-reading #chat .mes.sf-preload .mes_block,
-body.sf-reading .sf-chat-clone .mes.sf-active .mes_block {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block {
     display: block !important;
     width: var(--sf-vp-w, 100%) !important;
     height: 100% !important;
@@ -270,9 +245,7 @@ body.sf-reading .sf-chat-clone .mes.sf-active .mes_block {
     box-sizing: border-box !important;
 }
 
-body.sf-reading #chat .mes.sf-active .mes_block > .mes_text,
-body.sf-reading #chat .mes.sf-preload .mes_block > .mes_text,
-body.sf-reading .sf-chat-clone .mes.sf-active .mes_block > .mes_text {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block > .mes_text {
     display: block !important;
     position: static !important;
     width: 100% !important;
@@ -298,32 +271,26 @@ body.sf-reading .sf-chat-clone .mes.sf-active .mes_block > .mes_text {
     overflow-wrap: anywhere !important;
 }
 
-body.sf-reading #chat .mes.sf-active .mes_text > p,
-body.sf-reading #chat .mes.sf-preload .mes_text > p,
-body.sf-reading .sf-chat-clone .mes.sf-active .mes_text > p {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_text > p {
     margin: 0 0 var(--sf-para-gap, 0.95em) 0 !important;
     padding-left: 2px !important;
     padding-right: 2px !important;
     box-sizing: border-box !important;
 }
-body.sf-reading #chat .mes_text img,
-body.sf-reading .sf-chat-clone .mes_text img {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes_text img {
     max-width: 100% !important;
     max-height: 55dvh !important;
     object-fit: contain !important;
 }
-body.sf-reading #chat .mes_text iframe,
-body.sf-reading .sf-chat-clone .mes_text .sf-media-snap {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes_text :is(iframe, .sf-media-snap) {
     max-width: 100% !important;
     box-sizing: border-box !important;
 }
-body.sf-reading #chat .mes_text pre,
-body.sf-reading .sf-chat-clone .mes_text pre {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes_text pre {
     white-space: pre-wrap !important;
     overflow-wrap: anywhere !important;
 }
-body.sf-reading #chat .mes_text .sf-flow-wrap,
-body.sf-reading .sf-chat-clone .mes_text .sf-flow-wrap {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes_text .sf-flow-wrap {
     height: auto !important;
     max-height: none !important;
     overflow: visible !important;
@@ -404,9 +371,8 @@ body.sf-reading .sf-chat-clone .mes_text .sf-flow-wrap {
     will-change: opacity;
 }
 
-/* ---- 顶栏（还原上一版正常工作的顶栏逻辑，仅清除滤镜包含块以防顶栏菜单被限高） ---- */
-html.sf-lock body.sf-reading:not(.sf-top-open) #top-bar,
-html.sf-lock body.sf-reading:not(.sf-top-open) #top-settings-holder {
+/* ---- 顶栏与原生下拉面板（保留酒馆及美化自带定位、间距与圆角） ---- */
+html.sf-lock body.sf-reading:not(.sf-top-open) :is(#top-bar, #top-settings-holder) {
     opacity: 0 !important;
     visibility: hidden !important;
     pointer-events: none !important;
@@ -441,40 +407,28 @@ html.sf-lock body.sf-reading.sf-top-open #top-settings-holder > .drawer > .drawe
     visibility: visible !important;
     transition: none !important;
 }
-html.sf-lock body.sf-reading.sf-top-open #top-settings-holder .drawer-toggle .drawer-icon,
-html.sf-lock body.sf-reading.sf-top-open #top-settings-holder .drawer-toggle > i,
-html.sf-lock body.sf-reading.sf-top-open #top-bar .drawer-icon {
+html.sf-lock body.sf-reading.sf-top-open :is(#top-settings-holder .drawer-toggle .drawer-icon, #top-settings-holder .drawer-toggle > i, #top-bar .drawer-icon) {
     color: var(--sf-accent, #4a5d70) !important;
 }
 
-html.sf-lock body.sf-reading #options,
-html.sf-lock body.sf-reading #extensionsMenu,
-html.sf-lock body.sf-reading .options-content {
+html.sf-lock body.sf-reading :is(#options, #extensionsMenu, .options-content) {
     max-height: calc(100dvh - 80px) !important;
     overflow-y: auto !important;
     z-index: 10050 !important;
 }
-html.sf-lock body.sf-reading #qr--popout,
-html.sf-lock body.sf-reading .ctx-menu,
-html.sf-lock body.sf-reading .popup,
-html.sf-lock body.sf-reading .popup-backdrop,
-html.sf-lock body.sf-reading dialog.popup,
-html.sf-lock body.sf-reading #dialogue_popup,
-html.sf-lock body.sf-reading #shadow_popup {
+html.sf-lock body.sf-reading :is(#qr--popout, .ctx-menu, .popup, .popup-backdrop, dialog.popup, #dialogue_popup, #shadow_popup) {
     z-index: 10050 !important;
 }
 
-/* ---- 底栏与输入框（不限制菜单高度，不强制撑开 #qr--bar） ---- */
-html.sf-lock body.sf-reading:not(.sf-bot-open) #sheld #form_sheld,
-html.sf-lock body.sf-reading:not(.sf-bot-open) #form_sheld {
+/* ---- 底栏、QR 与输入框（不强制撑开 #qr--bar，不限菜单展开高度） ---- */
+html.sf-lock body.sf-reading:not(.sf-bot-open) :is(#sheld #form_sheld, #form_sheld) {
     display: none !important;
     pointer-events: none !important;
 }
 html.sf-lock body.sf-reading #typing_indicator {
     display: none !important;
 }
-html.sf-lock body.sf-reading.sf-bot-open #sheld #form_sheld,
-html.sf-lock body.sf-reading.sf-bot-open #form_sheld {
+html.sf-lock body.sf-reading.sf-bot-open :is(#sheld #form_sheld, #form_sheld) {
     display: block !important;
     visibility: visible !important;
     opacity: 1 !important;
@@ -506,13 +460,9 @@ html.sf-lock body.sf-reading.sf-bot-open #qr--bar .qr--button {
     border-color: var(--sf-border, rgba(74, 93, 112, 0.24)) !important;
     text-shadow: none !important;
 }
-html.sf-lock body.sf-reading.sf-bot-open #sheld #send_form,
-html.sf-lock body.sf-reading.sf-bot-open #send_form {
+html.sf-lock body.sf-reading.sf-bot-open :is(#sheld #send_form, #send_form) {
     position: relative !important;
-    top: auto !important;
-    bottom: auto !important;
-    left: auto !important;
-    right: auto !important;
+    inset: auto !important;
     display: flex !important;
     visibility: visible !important;
     opacity: 1 !important;
@@ -527,19 +477,16 @@ html.sf-lock body.sf-reading.sf-bot-open #send_form {
     transform: none !important;
     box-sizing: border-box !important;
 }
-html.sf-lock body.sf-reading.sf-bot-open #sheld #send_form:has(#nonQRFormItems),
-html.sf-lock body.sf-reading.sf-bot-open #send_form:has(#nonQRFormItems) {
+html.sf-lock body.sf-reading.sf-bot-open :is(#sheld #send_form, #send_form):has(#nonQRFormItems) {
     flex-direction: column !important;
 }
 html.sf-lock body.sf-reading.sf-bot-open #send_form::after {
     display: none !important;
 }
-html.sf-lock body.sf-reading.sf-bot-open.sf-kb-open #sheld #send_form,
-html.sf-lock body.sf-reading.sf-bot-open.sf-kb-open #send_form {
+html.sf-lock body.sf-reading.sf-bot-open.sf-kb-open :is(#sheld #send_form, #send_form) {
     padding-bottom: 7px !important;
 }
-html.sf-lock body.sf-reading.sf-bot-open #sheld #send_textarea,
-html.sf-lock body.sf-reading.sf-bot-open #send_textarea {
+html.sf-lock body.sf-reading.sf-bot-open :is(#sheld #send_textarea, #send_textarea) {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -547,12 +494,7 @@ html.sf-lock body.sf-reading.sf-bot-open #send_textarea {
     min-height: 34px !important;
     resize: none !important;
 }
-html.sf-lock body.sf-reading.sf-bot-open #send_form .fa-solid,
-html.sf-lock body.sf-reading.sf-bot-open #send_form i,
-html.sf-lock body.sf-reading.sf-bot-open #send_but,
-html.sf-lock body.sf-reading.sf-bot-open #mes_stop,
-html.sf-lock body.sf-reading.sf-bot-open #options_button,
-html.sf-lock body.sf-reading.sf-bot-open #extensionsMenuButton {
+html.sf-lock body.sf-reading.sf-bot-open #send_form :is(.fa-solid, i, #send_but, #mes_stop, #options_button, #extensionsMenuButton) {
     color: var(--sf-accent, #4a5d70) !important;
     background: transparent !important;
 }
@@ -617,8 +559,7 @@ body.sf-reading.sf-bot-open:not(.sf-kb-open) #sf-dock {
 }
 
 /* ---- 滑块与滚动条统一动态主题色 ---- */
-#sf-dock input[type="range"],
-dialog.sf-sheet input[type="range"] {
+:is(#sf-dock, dialog.sf-sheet) input[type="range"] {
     width: 100%;
     height: 22px;
     margin: 0;
@@ -628,14 +569,12 @@ dialog.sf-sheet input[type="range"] {
     -webkit-appearance: none;
     appearance: none;
 }
-#sf-dock input[type="range"]::-webkit-slider-runnable-track,
-dialog.sf-sheet input[type="range"]::-webkit-slider-runnable-track {
+:is(#sf-dock, dialog.sf-sheet) input[type="range"]::-webkit-slider-runnable-track {
     height: 5px;
     border-radius: 999px;
     background: var(--sf-border, rgba(74, 93, 112, 0.24));
 }
-#sf-dock input[type="range"]::-webkit-slider-thumb,
-dialog.sf-sheet input[type="range"]::-webkit-slider-thumb {
+:is(#sf-dock, dialog.sf-sheet) input[type="range"]::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
     width: 16px;
@@ -646,14 +585,12 @@ dialog.sf-sheet input[type="range"]::-webkit-slider-thumb {
     border: 2px solid var(--sf-ui-bg, #d4dae0);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
 }
-#sf-dock input[type="range"]::-moz-range-track,
-dialog.sf-sheet input[type="range"]::-moz-range-track {
+:is(#sf-dock, dialog.sf-sheet) input[type="range"]::-moz-range-track {
     height: 5px;
     border-radius: 999px;
     background: var(--sf-border, rgba(74, 93, 112, 0.24));
 }
-#sf-dock input[type="range"]::-moz-range-thumb,
-dialog.sf-sheet input[type="range"]::-moz-range-thumb {
+:is(#sf-dock, dialog.sf-sheet) input[type="range"]::-moz-range-thumb {
     width: 14px;
     height: 14px;
     border-radius: 50%;
@@ -661,7 +598,7 @@ dialog.sf-sheet input[type="range"]::-moz-range-thumb {
     border: 2px solid var(--sf-ui-bg, #d4dae0);
 }
 
-/* ---- 悬浮球（全新精致线稿书签图标，随阅读色彩联动） ---- */
+/* ---- 悬浮球 ---- */
 #sf-fab {
     position: fixed !important;
     z-index: 2147483640 !important;
@@ -702,7 +639,7 @@ dialog.sf-sheet input[type="range"]::-moz-range-thumb {
     pointer-events: none !important;
 }
 
-/* ---- 底部抽屉式弹窗（色彩全面联动阅读背景色与衍生强调色） ---- */
+/* ---- 底部抽屉式弹窗 ---- */
 dialog.sf-sheet {
     box-sizing: border-box !important;
     position: fixed !important;
@@ -737,20 +674,14 @@ dialog.sf-sheet *::before,
 dialog.sf-sheet *::after {
     box-sizing: border-box;
 }
-dialog.sf-sheet::-webkit-scrollbar,
-.sf-reasoning-box::-webkit-scrollbar,
-.sf-dir-list::-webkit-scrollbar {
+:is(dialog.sf-sheet, .sf-reasoning-box, .sf-dir-list)::-webkit-scrollbar {
     width: 5px;
     height: 5px;
 }
-dialog.sf-sheet::-webkit-scrollbar-track,
-.sf-reasoning-box::-webkit-scrollbar-track,
-.sf-dir-list::-webkit-scrollbar-track {
+:is(dialog.sf-sheet, .sf-reasoning-box, .sf-dir-list)::-webkit-scrollbar-track {
     background: transparent;
 }
-dialog.sf-sheet::-webkit-scrollbar-thumb,
-.sf-reasoning-box::-webkit-scrollbar-thumb,
-.sf-dir-list::-webkit-scrollbar-thumb {
+:is(dialog.sf-sheet, .sf-reasoning-box, .sf-dir-list)::-webkit-scrollbar-thumb {
     background: color-mix(in srgb, var(--sf-accent, #4a5d70) 55%, transparent);
     border-radius: 999px;
 }
@@ -874,7 +805,7 @@ dialog.sf-sheet::-webkit-scrollbar-thumb,
 .sf-theme-card {
     border: 1.5px solid var(--sf-border, rgba(74, 93, 112, 0.24));
     border-radius: 12px;
-    padding: 10px 10px;
+    padding: 10px;
     cursor: pointer;
     text-align: left;
     background: var(--card-bg);
@@ -1086,7 +1017,7 @@ dialog.sf-sheet::-webkit-scrollbar-thumb,
     cursor: default;
 }
 
-/* 勾选框完全交由 ST 原生界面或美化控制，不规定勾选框自身样式 */
+/* 勾选框样式交由 ST 原生界面或美化控制 */
 .sf-switch-row {
     display: flex;
     align-items: center;
