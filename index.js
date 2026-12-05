@@ -47,6 +47,7 @@
         const DEFAULTS = {
             paper: '#d4dae0',
             ink: '#2d3540',
+            accent: null,
             fontSize: 17,
             lineHeight: 1.9,
             paraGap: 0.95,
@@ -81,6 +82,7 @@
         const settings = Object.assign({}, DEFAULTS);
         try { Object.assign(settings, JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); } catch {}
         if (!['curl', 'cover', 'slide', 'vertical', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
+        if (!/^#[0-9a-f]{6}$/i.test(settings.accent || '')) settings.accent = null;
 
         let enabled = false;
         let active = null;
@@ -236,18 +238,22 @@
                     : hsbToHex(h, Math.min(28, Math.round(s * 0.85 + 8)), 20);
             }
 
+            const [cardR, cardG, cardB] = hexToRgb(accentHex);
+            if (settings.accent) accentHex = settings.accent;
             const [ar, ag, ab] = hexToRgb(accentHex);
             const [fr, fg, fb] = hexToRgb(uiFg);
             const accLum = relLuminance(ar, ag, ab);
-            const accentFg = accLum > 0.40 ? '#181c22' : '#ffffff';
+            const accentFg = contrastRatio(accLum, relLuminance(24, 28, 34)) > contrastRatio(accLum, 1) ? '#181c22' : '#ffffff';
 
             return {
                 uiBg: rgbToHex(br, bg, bb),
                 uiFg,
                 uiMuted: `rgba(${fr}, ${fg}, ${fb}, 0.62)`,
-                uiCard: isDark ? `rgba(255, 255, 255, 0.06)` : `rgba(${ar}, ${ag}, ${ab}, 0.06)`,
+                uiCard: isDark ? `rgba(255, 255, 255, 0.06)` : `rgba(${cardR}, ${cardG}, ${cardB}, 0.06)`,
                 accent: accentHex,
                 accentFg,
+                exitBg: isDark ? 'rgba(214, 122, 110, 0.16)' : 'rgba(196, 108, 96, 0.12)',
+                exitFg: isDark ? '#e5a096' : '#b45549',
                 accentSoft: `rgba(${ar}, ${ag}, ${ab}, ${isDark ? 0.20 : 0.13})`,
                 border: `rgba(${ar}, ${ag}, ${ab}, ${isDark ? 0.28 : 0.22})`,
                 borderStrong: `rgba(${ar}, ${ag}, ${ab}, ${isDark ? 0.44 : 0.36})`
@@ -443,6 +449,11 @@
                         <label class="sf-color-chip"><span>纸张底色</span><input type="color" name="paper"></label>
                         <label class="sf-color-chip"><span>正文墨色</span><input type="color" name="ink"></label>
                     </div>
+                    <div class="sf-accent-row">
+                        <label class="sf-color-chip"><span>按钮与图标</span><input type="color" name="accent" aria-describedby="sf-accent-help"></label>
+                        <button type="button" class="sf-accent-reset" data-act="reset-accent">恢复自动取色</button>
+                    </div>
+                    <p class="sf-note" id="sf-accent-help">统一调整按钮、边框和矢量图标；面板底色保持不变。</p>
                 </div>
             </div>
             <div class="sf-pane" data-pane="typo">
@@ -2024,6 +2035,8 @@
             rootStyle.setProperty('--sf-accent', pal.accent);
             rootStyle.setProperty('--sf-accent-fg', pal.accentFg);
             rootStyle.setProperty('--sf-accent-soft', pal.accentSoft);
+            rootStyle.setProperty('--sf-exit-bg', pal.exitBg);
+            rootStyle.setProperty('--sf-exit-fg', pal.exitFg);
             rootStyle.setProperty('--sf-border', pal.border);
             rootStyle.setProperty('--sf-border-strong', pal.borderStrong);
             rootStyle.setProperty('--sf-font-size', settings.fontSize + 'px');
@@ -2049,6 +2062,8 @@
 
             setDlg.querySelector('[name="paper"]').value = rgbToHex(...hexToRgb(settings.paper));
             setDlg.querySelector('[name="ink"]').value = rgbToHex(...hexToRgb(settings.ink));
+            setDlg.querySelector('[name="accent"]').value = settings.accent || derivePalette(currentBaseBg, settings.ink).accent;
+            setDlg.querySelector('[data-act="reset-accent"]').disabled = !settings.accent;
             setDlg.querySelector('[name="hideFloat"]').checked = !!settings.hideFloat;
             setDlg.querySelector('[data-out="fontSize"]').textContent = settings.fontSize + 'px';
             setDlg.querySelector('[data-out="lineHeight"]').textContent = settings.lineHeight.toFixed(1);
@@ -2161,6 +2176,7 @@
 
             const act = e.target.closest('[data-act]')?.dataset.act;
             if (act === 'close') setDlg.close();
+            else if (act === 'reset-accent') { settings.accent = null; saveSettings(); applyAppearance(); }
             else if (act === 'toggle-mode') { setDlg.close(); setEnabled(!enabled); }
             else if (act === 'reset-typo') {
                 ['fontSize', 'lineHeight', 'paraGap', 'sideSpace', 'topSpace', 'bottomSpace'].forEach(k => settings[k] = DEFAULTS[k]);
@@ -2168,7 +2184,7 @@
             }
         });
 
-        ['paper', 'ink'].forEach(k => {
+        ['paper', 'ink', 'accent'].forEach(k => {
             setDlg.querySelector(`[name="${k}"]`).addEventListener('input', e => {
                 settings[k] = e.target.value;
                 if (k === 'paper') settings.backgroundEnabled = false;

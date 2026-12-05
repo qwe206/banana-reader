@@ -381,6 +381,7 @@ html.sf-lock body.sf-reading:not(.sf-top-open) :is(#top-bar, #top-settings-holde
 }
 
 html.sf-lock body.sf-reading.sf-top-open #top-bar {
+    pointer-events: auto !important;
     opacity: 1 !important;
     visibility: visible !important;
     transition: none !important;
@@ -393,6 +394,8 @@ html.sf-lock body.sf-reading.sf-top-open #top-bar {
     z-index: 3000 !important;
 }
 html.sf-lock body.sf-reading.sf-top-open #top-settings-holder {
+    display: flex !important;
+    transform: none !important;
     opacity: 1 !important;
     visibility: visible !important;
     pointer-events: auto !important;
@@ -403,12 +406,36 @@ html.sf-lock body.sf-reading.sf-top-open #top-settings-holder {
     z-index: 3001 !important;
 }
 html.sf-lock body.sf-reading.sf-top-open #top-settings-holder > .drawer > .drawer-toggle {
+    display: flex !important;
+    pointer-events: auto !important;
+    transform: none !important;
     opacity: 1 !important;
     visibility: visible !important;
     transition: none !important;
 }
 html.sf-lock body.sf-reading.sf-top-open :is(#top-settings-holder .drawer-toggle .drawer-icon, #top-settings-holder .drawer-toggle > i, #top-bar .drawer-icon) {
+    display: inline-block !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    transform: none !important;
+    transition: none !important;
+    animation: none !important;
     color: var(--sf-accent, #4a5d70) !important;
+}
+html.sf-lock body.sf-reading.sf-top-open #top-settings-holder > .drawer {
+    opacity: 1 !important;
+    visibility: visible !important;
+    transform: none !important;
+    transition: none !important;
+    animation: none !important;
+}
+html.sf-lock body.sf-reading.sf-top-open #top-settings-holder .drawer-icon::before {
+    opacity: 1 !important;
+    visibility: visible !important;
+    color: inherit !important;
+    transition: none !important;
+    animation: none !important;
 }
 
 html.sf-lock body.sf-reading :is(#options, #extensionsMenu, .options-content) {
@@ -734,9 +761,9 @@ dialog.sf-sheet *::after {
     cursor: pointer;
 }
 .sf-mode-pill.is-exit {
-    background: var(--sf-accent-soft, rgba(74, 93, 112, 0.14));
-    border-color: var(--sf-border-strong, rgba(74, 93, 112, 0.36));
-    color: var(--sf-accent, #4a5d70);
+    background: var(--sf-exit-bg, rgba(196, 108, 96, 0.12));
+    border-color: transparent;
+    color: var(--sf-exit-fg, #b45549);
 }
 .sf-x-btn {
     width: 30px;
@@ -1203,6 +1230,11 @@ dialog.sf-sheet *::after {
 }
 
 /* Music and compact drawer layout; colors inherit the reader palette. */
+.sf-accent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; margin: 10px 0 8px; }
+.sf-accent-reset { padding: 8px 12px; border: 1px solid var(--sf-border); border-radius: 14px; background: var(--sf-ui-card); color: var(--sf-ui-fg); font: inherit; font-size: 12px; cursor: pointer; }
+.sf-accent-reset:disabled { color: var(--sf-ui-muted); cursor: default; }
+#sf-settings :is(.sf-mu-icon-btn, .sf-mu-row-act, .sf-mu-vol, .sf-mu-cover, .sf-mu-thumb) { color: var(--sf-accent); }
+body.sf-reading :is(#sf-info-btn, .sf-info-btn-clone) { color: var(--sf-accent) !important; }
 .sf-mu-card {
     padding: 15px 16px; border-radius: 16px;
     background: var(--sf-ui-card); border: 1px solid var(--sf-border);
@@ -1355,6 +1387,7 @@ dialog.sf-sheet { --sf-music-shadow: none; }
 #sf-settings .sf-mu-list { scrollbar-width: thin; scrollbar-color: var(--sf-accent) transparent; }
 #sf-settings .sf-mu-icon-btn:hover, #sf-settings .sf-mu-row:hover { background: var(--sf-accent-soft); }
 #sf-settings :is(button, input, [role="button"]):focus-visible { outline: 2px solid var(--sf-accent) !important; outline-offset: 2px; }
+#sf-settings .sf-mode-pill.is-exit:focus-visible { outline-color: var(--sf-exit-fg) !important; }
 #sf-settings .sf-mu-lrc { overflow-wrap: anywhere; }
 #sf-settings .sf-mu-title { line-height: 1.5; }
 #sf-settings .sf-mu-row-act { min-width: 30px; min-height: 30px; }
