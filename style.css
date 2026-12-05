@@ -404,14 +404,20 @@ body.sf-reading .sf-chat-clone .mes_text .sf-flow-wrap {
     will-change: opacity;
 }
 
-/* ---- 顶栏（零延迟秒出，完全保留酒馆原生与美化间距、下拉栏尺寸） ---- */
+/* ---- 顶栏（点顶部区域即刻完整呼出整条顶栏与全部按钮，随后再点选具体按钮） ---- */
 html.sf-lock body.sf-reading:not(.sf-top-open) #top-bar,
-html.sf-lock body.sf-reading:not(.sf-top-open) #top-settings-holder {
+html.sf-lock body.sf-reading:not(.sf-top-open) #top-settings-holder,
+html.sf-lock body.sf-reading:not(.sf-top-open) #top-bar *,
+html.sf-lock body.sf-reading:not(.sf-top-open) #top-settings-holder * {
     opacity: 0 !important;
     visibility: hidden !important;
     pointer-events: none !important;
     transition: none !important;
     animation: none !important;
+}
+html.sf-lock body.sf-reading:not(.sf-top-open) #top-bar,
+html.sf-lock body.sf-reading:not(.sf-top-open) #top-settings-holder {
+    z-index: -1 !important;
 }
 
 html.sf-lock body.sf-reading.sf-top-open #top-bar {
@@ -419,9 +425,14 @@ html.sf-lock body.sf-reading.sf-top-open #top-bar {
     top: 0 !important;
     left: 0 !important;
     right: 0 !important;
+    min-height: var(--topBarBlockSize, 42px) !important;
+    max-height: none !important;
+    margin-top: 0 !important;
+    clip-path: none !important;
     opacity: 1 !important;
     visibility: visible !important;
     transform: none !important;
+    translate: none !important;
     transition: none !important;
     animation: none !important;
     --SmartThemeBlurTintColor: var(--sf-ui-bg, #d4dae0);
@@ -434,24 +445,43 @@ html.sf-lock body.sf-reading.sf-top-open #top-bar {
 html.sf-lock body.sf-reading.sf-top-open #top-settings-holder {
     position: fixed !important;
     top: 0 !important;
+    min-height: var(--topBarBlockSize, 42px) !important;
+    max-height: none !important;
+    margin-top: 0 !important;
+    clip-path: none !important;
+    overflow: visible !important;
     opacity: 1 !important;
     visibility: visible !important;
     pointer-events: auto !important;
     transform: none !important;
+    translate: none !important;
+    scale: none !important;
     transition: none !important;
     animation: none !important;
     --SmartThemeBlurTintColor: var(--sf-ui-bg, #d4dae0);
     --SmartThemeBorderColor: var(--sf-border, rgba(74, 93, 112, 0.24));
     z-index: 3001 !important;
 }
-html.sf-lock body.sf-reading.sf-top-open #top-settings-holder > .drawer > .drawer-toggle {
+html.sf-lock body.sf-reading.sf-top-open #top-settings-holder > .drawer,
+html.sf-lock body.sf-reading.sf-top-open #top-settings-holder .drawer-toggle {
     opacity: 1 !important;
     visibility: visible !important;
+    pointer-events: auto !important;
+    transform: none !important;
+    translate: none !important;
+    scale: none !important;
+    max-height: none !important;
+    margin-top: 0 !important;
     transition: none !important;
 }
 html.sf-lock body.sf-reading.sf-top-open #top-settings-holder .drawer-toggle .drawer-icon,
-html.sf-lock body.sf-reading.sf-top-open #top-settings-holder .drawer-toggle > i,
+html.sf-lock body.sf-reading.sf-top-open #top-settings-holder .drawer-toggle i,
 html.sf-lock body.sf-reading.sf-top-open #top-bar .drawer-icon {
+    opacity: 1 !important;
+    visibility: visible !important;
+    transform: none !important;
+    translate: none !important;
+    scale: none !important;
     color: var(--sf-accent, #4a5d70) !important;
 }
 
@@ -467,13 +497,12 @@ html.sf-lock body.sf-reading #shadow_popup {
     z-index: 10050 !important;
 }
 
-/* ---- 底栏、快速回复 (QR) 与输入框（双 ID 高权重防止被美化主题劫持到顶部） ---- */
+/* ---- 底栏与输入框（不覆盖 #qr--bar 展开尺寸与交互，完整保留美化自带的悬停展开逻辑） ---- */
 html.sf-lock body.sf-reading:not(.sf-bot-open) #sheld #form_sheld,
 html.sf-lock body.sf-reading:not(.sf-bot-open) #form_sheld {
     display: none !important;
     pointer-events: none !important;
 }
-html.sf-lock body.sf-reading #sheld #form_sheld > :not(#send_form):not(#qr--bar),
 html.sf-lock body.sf-reading #typing_indicator {
     display: none !important;
 }
@@ -504,32 +533,10 @@ html.sf-lock body.sf-reading.sf-bot-open #form_sheld {
     animation: none !important;
     overflow: visible !important;
 }
-html.sf-lock body.sf-reading.sf-bot-open #sheld #qr--bar,
-html.sf-lock body.sf-reading.sf-bot-open #qr--bar {
-    position: static !important;
-    top: auto !important;
-    bottom: auto !important;
-    left: auto !important;
-    right: auto !important;
-    width: 100% !important;
-    height: auto !important;
-    max-height: 110px !important;
-    margin: 0 !important;
-    padding: 6px 10px 2px !important;
-    overflow-y: auto !important;
-    background: var(--sf-ui-bg, #d4dae0) !important;
-    transform: none !important;
-    box-sizing: border-box !important;
-}
-html.sf-lock body.sf-reading.sf-bot-open #sheld #qr--bar:empty,
-html.sf-lock body.sf-reading.sf-bot-open #qr--bar:empty {
-    display: none !important;
-    padding: 0 !important;
-}
 html.sf-lock body.sf-reading.sf-bot-open #qr--bar .qr--button {
     color: var(--sf-accent, #4a5d70) !important;
-    background: var(--sf-accent-soft, rgba(74, 93, 112, 0.13)) !important;
-    border: 1px solid var(--sf-border, rgba(74, 93, 112, 0.24)) !important;
+    background-color: var(--sf-accent-soft, rgba(74, 93, 112, 0.13)) !important;
+    border-color: var(--sf-border, rgba(74, 93, 112, 0.24)) !important;
     text-shadow: none !important;
 }
 html.sf-lock body.sf-reading.sf-bot-open #sheld #send_form,
