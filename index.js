@@ -7,12 +7,22 @@
         if (!chat || !sheld || document.getElementById('sf-fab')) return;
 
         const STORAGE_KEY = 'st_folio_reader_v1';
+        const MUSIC_KEY = 'st_folio_music_v1';
         const DB_NAME = 'st_folio_reader_assets';
         const DB_STORE = 'assets';
         const MAX_BG = 6;
 
         /* ---- 精致线性矢量图标集（彻底移除廉价 Emoji 与粗糙字符符号） ---- */
-        const ICONS = {
+        const ICONS = {            play: '<svg class="sf-svg" viewBox="0 0 24 24" style="fill:currentColor;stroke:none;margin-left:2px;"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+            pause: '<svg class="sf-svg" viewBox="0 0 24 24" style="fill:currentColor;stroke:none;"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>',
+            musicPrev: '<svg class="sf-svg" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>',
+            musicNext: '<svg class="sf-svg" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>',
+            loop: '<svg class="sf-svg" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
+            one: '<svg class="sf-svg" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/><path d="M12 9v6"/></svg>',
+            shuffle: '<svg class="sf-svg" viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>',
+            vol: '<svg class="sf-svg" viewBox="0 0 24 24" style="width:14px;height:14px;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>',
+            note: '<svg class="sf-svg" viewBox="0 0 24 24" style="width:20px;height:20px;"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+
             fabBook: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.2C10.2 4.9 7.6 4.4 4.8 4.6A1.8 1.8 0 0 0 3 6.4v11.1c0 .95.78 1.7 1.73 1.66 2.75-.12 5.27.42 7.27 1.84 2-1.42 4.52-1.96 7.27-1.84A1.7 1.7 0 0 0 21 17.5V6.4a1.8 1.8 0 0 0-1.8-1.8c-2.8-.2-5.4.3-7.2 1.6Z"/><path d="M12 6.2V21"/><path d="M17.8 4.65v5.15l-1.3-.95-1.3.95V4.9"/></svg>',
             more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.25" fill="currentColor"/><circle cx="12" cy="12" r="1.25" fill="currentColor"/><circle cx="19" cy="12" r="1.25" fill="currentColor"/></svg>',
             toc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1" fill="currentColor" stroke="none"/></svg>',
@@ -24,6 +34,15 @@
             plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
             imagePlus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/></svg>'
         };
+
+        const METING_APIS = [
+            'https://api.injahow.cn/meting/',
+            'https://api.i-meto.com/meting/api',
+            'https://api.qijieya.cn/meting/',
+            'https://meting.imlam.com/api',
+            'https://api.amarea.cn/meting/',
+            'https://api.moeyao.cn/meting/'
+        ];
 
         const DEFAULTS = {
             paper: '#d4dae0',
@@ -338,6 +357,13 @@
             tx.oncomplete = () => res();
             tx.onerror = () => rej(tx.error);
         }));
+        const dbDel = key => openDB().then(db => new Promise((resolve, reject) => {
+            const tx = db.transaction(DB_STORE, 'readwrite');
+            tx.objectStore(DB_STORE).delete(key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        })).catch(() => showToast('本地音频清理失败，请重试'));
+
         async function prepareImage(item) {
             const url = URL.createObjectURL(item.blob);
             const img = new Image();
@@ -391,7 +417,7 @@
         setDlg.innerHTML = `
             <div class="sf-handle"></div>
             <div class="sf-sheet-head">
-                <h2>阅读控制台</h2>
+                <h2>大番茄🍅</h2>
                 <div class="sf-head-actions">
                     <button type="button" class="sf-mode-pill" data-act="toggle-mode">进入阅读</button>
                     <button type="button" class="sf-x-btn" data-act="close" aria-label="关闭">${ICONS.close}</button>
@@ -401,6 +427,7 @@
                 <button type="button" class="sf-tab active" data-tab="color">色彩</button>
                 <button type="button" class="sf-tab" data-tab="typo">排版</button>
                 <button type="button" class="sf-tab" data-tab="bg">背景</button>
+                <button type="button" class="sf-tab" data-tab="music">音乐</button>
                 <button type="button" class="sf-tab" data-tab="pref">偏好</button>
             </div>
             <div class="sf-pane active" data-pane="color">
@@ -467,16 +494,769 @@
                 <input type="file" name="bgFile" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
                 <p class="sf-note">点击已导入图片即可切换并同步界面配色，点右上角图标删除，点“色彩”里的预设纸色可切回纯色。</p>
             </div>
+            <div class="sf-pane" data-pane="music">
+                <div class="sf-mu-card">
+                    <div class="sf-mu-now">
+                        <div class="sf-mu-cover" id="sf-mu-cover">${ICONS.note}</div>
+                        <div class="sf-mu-info">
+                            <div class="sf-mu-title" id="sf-mu-title">还没有选择歌曲</div>
+                            <div class="sf-mu-artist" id="sf-mu-artist">搜索歌曲、粘贴网易云链接或导入本地音频</div>
+                        </div>
+                    </div>
+                    <div class="sf-mu-lrc" id="sf-mu-lrc">
+                        <div class="sf-mu-lrc-cur" id="sf-mu-lrc-cur">暂无歌词</div>
+                        <div class="sf-mu-lrc-nxt" id="sf-mu-lrc-nxt"></div>
+                    </div>
+                    <div class="sf-mu-prog-row">
+                        <span id="sf-mu-cur-t">00:00</span>
+                        <input type="range" id="sf-mu-seek" min="0" max="100" step="0.5" value="0">
+                        <span id="sf-mu-dur-t">00:00</span>
+                    </div>
+                    <div class="sf-mu-controls">
+                        <button type="button" class="sf-mu-icon-btn" id="sf-mu-mode" title="循环模式">${ICONS.loop}</button>
+                        <div class="sf-mu-transport">
+                            <button type="button" class="sf-mu-icon-btn" id="sf-mu-prev" title="上一首">${ICONS.musicPrev}</button>
+                            <button type="button" class="sf-mu-play-btn" id="sf-mu-play" title="播放/暂停">${ICONS.play}</button>
+                            <button type="button" class="sf-mu-icon-btn" id="sf-mu-next" title="下一首">${ICONS.musicNext}</button>
+                        </div>
+                        <div class="sf-mu-vol">
+                            ${ICONS.vol}
+                            <input type="range" id="sf-mu-vol" min="0" max="1" step="0.05" value="0.8">
+                        </div>
+                    </div>
+                </div>
+                <div class="sf-mu-search-wrap">
+                    <input type="search" class="sf-mu-input" id="sf-mu-query" placeholder="搜歌名 / 歌手，或贴网易云链接…">
+                    <button type="button" class="sf-mu-pill-btn" id="sf-mu-search-btn">搜索</button>
+                </div>
+                <div class="sf-mu-tools">
+                    <button type="button" id="sf-mu-import-link">导入链接/歌单</button>
+                    <button type="button" id="sf-mu-upload-btn">本地音频</button>
+                    <button type="button" id="sf-mu-clear-btn">清空歌单</button>
+                </div>
+                <input type="file" id="sf-mu-file" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg" multiple hidden>
+                <div id="sf-mu-search-box" style="display:none;">
+                    <div class="sf-sec-title" style="display:flex;justify-content:space-between;align-items:center;">
+                        <span id="sf-mu-search-title">搜索结果</span>
+                        <button type="button" id="sf-mu-close-search" style="border:0;background:transparent;color:var(--sf-ui-muted);font-size:11.5px;cursor:pointer;">收起</button>
+                    </div>
+                    <div class="sf-mu-list" id="sf-mu-results"></div>
+                </div>
+                <div>
+                    <div class="sf-sec-title">播放列表 · <span id="sf-mu-cnt">0</span></div>
+                    <div class="sf-mu-list" id="sf-mu-playlist"></div>
+                </div>
+            </div>
             <div class="sf-pane" data-pane="pref">
                 <label class="sf-switch-row">
                     <span>隐藏悬浮球</span>
                     <input type="checkbox" name="hideFloat">
                 </label>
-                <p class="sf-note">隐藏悬浮球后，仍可点顶栏「扩展」面板、底栏魔棒菜单中的「墨卷阅读设置」或阅读页右上角图标打开控制台。</p>
+                <p class="sf-note">隐藏悬浮球后，仍可点顶栏「扩展」面板、底栏魔棒菜单中的「大番茄🍅设置」或阅读页右上角图标打开控制台。</p>
                 <p class="sf-note">操作提示：点页面顶部边缘唤出顶栏，点底部边缘唤出输入框与章节进度条，点右上角图标查看本楼层思维链与统计信息。</p>
             </div>
         `;
         document.body.appendChild(setDlg);
+
+        const musicState = {
+            list: [],
+            idx: 0,
+            mode: 'loop',
+            volume: 0.8
+        };
+        try {
+            const saved = JSON.parse(localStorage.getItem(MUSIC_KEY) || '{}');
+            if (Array.isArray(saved.list)) musicState.list = saved.list.filter(t => t && typeof t.id === 'string' && typeof t.title === 'string');
+            if (Number.isInteger(saved.idx)) musicState.idx = saved.idx;
+            if (['loop', 'one', 'shuffle'].includes(saved.mode)) musicState.mode = saved.mode;
+            if (Number.isFinite(Number(saved.volume))) musicState.volume = Math.max(0, Math.min(1, Number(saved.volume)));
+        } catch {}
+
+        musicState.idx = Math.max(0, Math.min(musicState.idx, musicState.list.length - 1));
+        let playRequest = 0;
+        const coverRequests = new WeakSet();
+        const saveMusic = () => { try { localStorage.setItem(MUSIC_KEY, JSON.stringify(musicState)); } catch {} };
+
+        const audio = new Audio();
+        audio.preload = 'metadata';
+        audio.volume = musicState.volume;
+        let currentAudioBlobUrl = null;
+        let parsedLyrics = [];
+        let activeMetingIdx = 0;
+        let isSeekingMusic = false;
+        let retryStep = 0;
+
+        const fmtTime = sec => {
+            if (!Number.isFinite(sec) || sec < 0) return '00:00';
+            const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        };
+
+        async function fetchWithTimeout(url, ms = 7500) {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), ms);
+            try {
+                const res = await fetch(url, { signal: ctrl.signal });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res;
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+
+        function parseLrc(text) {
+            if (!text || typeof text !== 'string') return [];
+            const lines = [];
+            for (const raw of text.split(/\r?\n/)) {
+                const tags = [...raw.matchAll(/\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g)];
+                if (!tags.length) continue;
+                const content = raw.replace(/\[\d{1,3}:\d{2}(?:\.(\d{1,3}))?\]/g, '').trim();
+                if (!content) continue;
+                for (const m of tags) {
+                    const ms = m[3] ? Number(m[3].padEnd(3, '0')) / 1000 : 0;
+                    lines.push({ time: Number(m[1]) * 60 + Number(m[2]) + ms, text: content });
+                }
+            }
+            lines.sort((a, b) => a.time - b.time);
+            return lines;
+        }
+
+        async function metingFetch(type, id) {
+            let lastErr = null;
+            for (let offset = 0; offset < METING_APIS.length; offset++) {
+                const idx = (activeMetingIdx + offset) % METING_APIS.length;
+                const base = METING_APIS[idx];
+                const sep = base.includes('?') ? '&' : '?';
+                const url = `${base}${sep}server=netease&type=${type}&id=${encodeURIComponent(id)}`;
+                try {
+                    const res = await fetchWithTimeout(url, 7000);
+                    const text = await res.text();
+                    if (type === 'lrc') { activeMetingIdx = idx; return text; }
+                    const json = JSON.parse(text);
+                    if (json) { activeMetingIdx = idx; return json; }
+                } catch (err) {
+                    lastErr = err;
+                }
+            }
+            throw lastErr || new Error('接口暂不可用');
+        }
+
+        function makeTrackObj({ title, artist, url = '', pic = '', lrc = '', neteaseId = '', picId = '', source = 'netease', localKey = '' }) {
+            return {
+                id: globalThis.crypto?.randomUUID?.() || `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                title: String(title || '未知歌曲').trim(),
+                artist: String(artist || '未知歌手').trim(),
+                url: String(url || '').trim(),
+                pic: String(pic || '').trim(),
+                lrc: String(lrc || '').trim(),
+                neteaseId: String(neteaseId || '').trim(),
+                picId: String(picId || '').trim(),
+                source: String(source || 'netease'),
+                localKey: String(localKey || '')
+            };
+        }
+
+        // 多源聚合搜歌：GDStudio -> NetStart CloudSearch -> Qijieya CloudSearch -> Meting
+        async function searchSongsMultiSource(keyword) {
+            const q = encodeURIComponent(keyword);
+
+            // 源 1：GDStudio 音乐聚合接口（CORS 友好，自动批量补全专辑封面）
+            try {
+                const res = await fetchWithTimeout(`https://music-api.gdstudio.xyz/api.php?types=search&source=netease&name=${q}&count=15&pages=1`, 7000);
+                const arr = await res.json();
+                if (Array.isArray(arr) && arr.length) {
+                    const list = arr.map(it => makeTrackObj({
+                        title: it.name,
+                        artist: Array.isArray(it.artist) ? it.artist.join(' / ') : it.artist,
+                        neteaseId: it.id,
+                        picId: it.pic_id || '',
+                        source: it.source || 'netease'
+                    }));
+                    // 并发批量补全专辑封面
+                    await enrichCoversBatch(list);
+                    return list;
+                }
+            } catch {}
+
+            // 源 2：NetStart 网易云 CloudSearch 接口
+            try {
+                const res = await fetchWithTimeout(`https://apis.netstart.cn/music/cloudsearch?keywords=${q}&limit=15`, 7000);
+                const data = await res.json();
+                const songs = data?.result?.songs;
+                if (Array.isArray(songs) && songs.length) {
+                    return songs.map(s => makeTrackObj({
+                        title: s.name,
+                        artist: Array.isArray(s.ar) ? s.ar.map(a => a.name).join(' / ') : '',
+                        pic: s.al?.picUrl ? s.al.picUrl.replace(/^http:/, 'https:') + '?param=160y160' : '',
+                        neteaseId: s.id,
+                        source: 'netease'
+                    }));
+                }
+            } catch {}
+
+            // 源 3：Qijieya 网易云 CloudSearch 接口
+            try {
+                const res = await fetchWithTimeout(`https://163api.qijieya.cn/cloudsearch?keywords=${q}&limit=15`, 7000);
+                const data = await res.json();
+                const songs = data?.result?.songs;
+                if (Array.isArray(songs) && songs.length) {
+                    return songs.map(s => makeTrackObj({
+                        title: s.name,
+                        artist: Array.isArray(s.ar) ? s.ar.map(a => a.name).join(' / ') : '',
+                        pic: s.al?.picUrl ? s.al.picUrl.replace(/^http:/, 'https:') + '?param=160y160' : '',
+                        neteaseId: s.id,
+                        source: 'netease'
+                    }));
+                }
+            } catch {}
+
+            // 源 4：Meting 兜底
+            try {
+                const raw = await metingFetch('search', keyword);
+                if (Array.isArray(raw) && raw.length) {
+                    return raw.slice(0, 15).map(it => {
+                        const url = String(it?.url || '');
+                        const m = url.match(/[?&]id=(\d+)/);
+                        return makeTrackObj({
+                            title: it.name || it.title,
+                            artist: it.artist || it.author,
+                            url, pic: it.pic || '', lrc: it.lrc || '',
+                            neteaseId: it.id || (m ? m[1] : '')
+                        });
+                    });
+                }
+            } catch {}
+
+            throw new Error('所有搜歌节点均无响应，请检查网络或改用链接/本地音频');
+        }
+
+        // 解析可播放音源（依次尝试 GDStudio -> Meting -> 网易云外链）
+        async function resolvePlayableUrl(track, attempt = 0) {
+            if (!track.neteaseId) return track.url || '';
+
+            if (attempt === 0) {
+                try {
+                    const res = await fetchWithTimeout(`https://music-api.gdstudio.xyz/api.php?types=url&source=${encodeURIComponent(track.source || 'netease')}&id=${encodeURIComponent(track.neteaseId)}&br=320`, 7000);
+                    const data = await res.json();
+                    if (data?.url && /^https?:\/\//i.test(data.url)) return data.url.replace(/^http:/, 'https:');
+                } catch {}
+            }
+
+            if (attempt <= 1) {
+                try {
+                    const res = await metingFetch('song', track.neteaseId);
+                    const first = Array.isArray(res) ? res[0] : res;
+                    if (first?.url) {
+                        if (first.pic && !track.pic) track.pic = first.pic;
+                        if (first.lrc && !track.lrc) track.lrc = first.lrc;
+                        return first.url;
+                    }
+                } catch {}
+            }
+
+            return `https://music.163.com/song/media/outer/url?id=${track.neteaseId}.mp3`;
+        }
+
+        function normalizePicUrl(u) {
+            if (!u || typeof u !== 'string') return '';
+            let s = u.trim().replace(/^http:\/\//i, 'https://');
+            if (/music\.126\.net/i.test(s) && !s.includes('param=')) {
+                s += (s.includes('?') ? '&' : '?') + 'param=240y240';
+            }
+            return s;
+        }
+
+        async function enrichCoversBatch(tracks) {
+            const ids = tracks.filter(t => !t.pic && t.neteaseId).map(t => t.neteaseId);
+            if (!ids.length) return;
+            const endpoints = [
+                `https://apis.netstart.cn/music/song/detail?ids=${ids.join(',')}`,
+                `https://163api.qijieya.cn/song/detail?ids=${ids.join(',')}`
+            ];
+            for (const ep of endpoints) {
+                try {
+                    const res = await fetchWithTimeout(ep, 4500);
+                    const data = await res.json();
+                    if (Array.isArray(data?.songs) && data.songs.length) {
+                        const map = new Map();
+                        data.songs.forEach(s => {
+                            if (s?.id && s?.al?.picUrl) map.set(String(s.id), normalizePicUrl(s.al.picUrl));
+                        });
+                        tracks.forEach(t => {
+                            if (!t.pic && map.has(String(t.neteaseId))) t.pic = map.get(String(t.neteaseId));
+                        });
+                        return;
+                    }
+                } catch {}
+            }
+        }
+
+        async function resolveTrackCover(track) {
+            if (!track || coverRequests.has(track)) return;
+            coverRequests.add(track);
+            if (track.pic) {
+                track.pic = normalizePicUrl(track.pic);
+                return;
+            }
+            let found = '';
+            // 1. 优先用网易云详情接口拿高清专辑封面
+            if (track.neteaseId) {
+                for (const ep of [
+                    `https://apis.netstart.cn/music/song/detail?ids=${encodeURIComponent(track.neteaseId)}`,
+                    `https://163api.qijieya.cn/song/detail?ids=${encodeURIComponent(track.neteaseId)}`
+                ]) {
+                    try {
+                        const res = await fetchWithTimeout(ep, 5000);
+                        const data = await res.json();
+                        const picUrl = data?.songs?.[0]?.al?.picUrl;
+                        if (picUrl) { found = normalizePicUrl(picUrl); break; }
+                    } catch {}
+                }
+            }
+            // 2. 备用 GDStudio pic 接口
+            if (!found && track.picId) {
+                try {
+                    const res = await fetchWithTimeout(`https://music-api.gdstudio.xyz/api.php?types=pic&source=${encodeURIComponent(track.source || 'netease')}&id=${encodeURIComponent(track.picId)}&size=300`, 5000);
+                    const data = await res.json();
+                    if (data?.url) found = normalizePicUrl(data.url);
+                } catch {}
+            }
+            // 3. 备用 Meting song 接口
+            if (!found && track.neteaseId) {
+                try {
+                    const res = await metingFetch('song', track.neteaseId);
+                    const first = Array.isArray(res) ? res[0] : res;
+                    if (first?.pic) found = normalizePicUrl(first.pic);
+                } catch {}
+            }
+            if (found) {
+                track.pic = found;
+                saveMusic();
+                updateMusicUI();
+            }
+        }
+
+        function setCoverBox(box, picUrl, fallbackHtml) {
+            box.replaceChildren();
+            if (picUrl) {
+                const img = document.createElement('img');
+                img.src = normalizePicUrl(picUrl);
+                img.referrerPolicy = 'no-referrer';
+                img.alt = '';
+                img.onerror = () => { box.innerHTML = fallbackHtml; };
+                box.appendChild(img);
+            } else {
+                box.innerHTML = fallbackHtml;
+            }
+        }
+
+        function renderLyricsAt(sec) {
+            const curEl = setDlg.querySelector('#sf-mu-lrc-cur');
+            const nxtEl = setDlg.querySelector('#sf-mu-lrc-nxt');
+            if (!parsedLyrics.length) {
+                curEl.textContent = audio.src ? '暂无歌词 · 静心阅读' : '暂无歌词';
+                nxtEl.textContent = '';
+                return;
+            }
+            let lo = 0, hi = parsedLyrics.length - 1, ans = -1;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (parsedLyrics[mid].time <= sec + 0.15) { ans = mid; lo = mid + 1; }
+                else hi = mid - 1;
+            }
+            curEl.textContent = parsedLyrics[ans]?.text || '';
+            nxtEl.textContent = parsedLyrics[ans + 1]?.text || '';
+        }
+
+        async function loadTrackLyrics(track, request) {
+            parsedLyrics = [];
+            renderLyricsAt(0);
+            if (!track) return;
+            try {
+                let raw = '';
+                if (track.lrc && /^https?:\/\//i.test(track.lrc)) {
+                    const r = await fetchWithTimeout(track.lrc, 6000);
+                    raw = await r.text();
+                } else if (track.lrc && track.lrc.includes('[')) {
+                    raw = track.lrc;
+                } else if (track.neteaseId) {
+                    try {
+                        const r = await fetchWithTimeout(`https://music-api.gdstudio.xyz/api.php?types=lyric&source=${encodeURIComponent(track.source || 'netease')}&id=${encodeURIComponent(track.neteaseId)}`, 6000);
+                        const d = await r.json();
+                        raw = d?.lyric || '';
+                    } catch {}
+                    if (!raw) {
+                        try { raw = await metingFetch('lrc', track.neteaseId); } catch {}
+                    }
+                }
+                if (request === playRequest && musicState.list[musicState.idx]?.id === track.id) {
+                    parsedLyrics = parseLrc(raw);
+                    renderLyricsAt(audio.currentTime || 0);
+                }
+            } catch {}
+        }
+
+        function updateMusicUI() {
+            const track = musicState.list[musicState.idx] || null;
+            setDlg.querySelector('#sf-mu-title').textContent = track ? track.title : '还没有选择歌曲';
+            setDlg.querySelector('#sf-mu-artist').textContent = track ? track.artist : '搜索歌曲、粘贴网易云链接或导入本地音频';
+            const cov = setDlg.querySelector('#sf-mu-cover');
+            setCoverBox(cov, track?.pic || '', ICONS.note);
+            if (track && !track.pic && (track.neteaseId || track.picId)) {
+                resolveTrackCover(track);
+            }
+            const playing = !audio.paused && !!audio.src;
+            setDlg.querySelector('#sf-mu-play').innerHTML = playing ? ICONS.pause : ICONS.play;
+            fab.classList.toggle('is-playing', playing);
+            setDlg.querySelector('#sf-mu-play').setAttribute('aria-label', playing ? '暂停' : '播放');
+
+            setDlg.querySelector('#sf-mu-mode').setAttribute('aria-label', {loop:'列表循环', one:'单曲循环', shuffle:'随机播放'}[musicState.mode]);
+            setDlg.querySelector('#sf-mu-mode').innerHTML = ICONS[musicState.mode] || ICONS.loop;
+            setDlg.querySelector('#sf-mu-vol').value = String(musicState.volume);
+            setDlg.querySelector('#sf-mu-cnt').textContent = String(musicState.list.length);
+
+            const listEl = setDlg.querySelector('#sf-mu-playlist');
+            listEl.replaceChildren();
+            if (!musicState.list.length) {
+                const empty = document.createElement('p');
+                empty.className = 'sf-note';
+                empty.textContent = '播放列表为空，搜索歌名或导入本地音频开始听歌。';
+                listEl.appendChild(empty);
+                return;
+            }
+            musicState.list.forEach((item, i) => {
+                const row = document.createElement('div');
+                row.tabIndex = 0;
+                row.setAttribute('role', 'button');
+                row.addEventListener('keydown', e => { if (e.target === row && ['Enter', ' '].includes(e.key)) { e.preventDefault(); row.click(); } });
+                row.className = 'sf-mu-row' + (i === musicState.idx ? ' is-active' : '');
+                const thumb = document.createElement('div');
+                thumb.className = 'sf-mu-thumb';
+                setCoverBox(thumb, item.pic || '', '<span style="font-size:13px;">♪</span>');
+                row.appendChild(thumb);
+                const meta = document.createElement('div');
+                meta.className = 'sf-mu-row-meta';
+                const nm = document.createElement('div');
+                nm.className = 'sf-mu-row-name';
+                nm.textContent = `${i + 1}. ${item.title}`;
+                const sub = document.createElement('div');
+                sub.className = 'sf-mu-row-sub';
+                sub.textContent = item.localKey ? `${item.artist} · 本地` : item.artist;
+                meta.append(nm, sub);
+                row.addEventListener('click', () => playTrackAt(i, true));
+
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'sf-mu-row-act';
+                del.innerHTML = ICONS.close;
+                del.setAttribute('aria-label', `移除 ${item.title}`);
+                del.addEventListener('click', async e => {
+                    e.stopPropagation();
+                    const removed = musicState.list.splice(i, 1)[0];
+                    if (removed?.localKey) void dbDel(removed.localKey);
+                    if (i === musicState.idx) {
+                        resetMusicSource();
+                        parsedLyrics = [];
+                        if (musicState.idx >= musicState.list.length) musicState.idx = Math.max(0, musicState.list.length - 1);
+                    } else if (i < musicState.idx) {
+                        musicState.idx--;
+                    }
+                    saveMusic(); updateMusicUI(); renderLyricsAt(0);
+                });
+                row.append(meta, del);
+                listEl.appendChild(row);
+            });
+        }
+
+        function resetMusicSource() {
+            playRequest++;
+            audio.pause();
+            audio.removeAttribute('src');
+            audio.load();
+            if (currentAudioBlobUrl) URL.revokeObjectURL(currentAudioBlobUrl);
+            currentAudioBlobUrl = null;
+            parsedLyrics = [];
+            setDlg.querySelector('#sf-mu-seek').value = '0';
+            setDlg.querySelector('#sf-mu-cur-t').textContent = '00:00';
+            setDlg.querySelector('#sf-mu-dur-t').textContent = '00:00';
+            renderLyricsAt(0);
+        }
+
+        async function playTrackAt(index, autoplay = true) {
+            if (!musicState.list.length) return;
+            resetMusicSource();
+            const request = playRequest;
+            musicState.idx = ((index % musicState.list.length) + musicState.list.length) % musicState.list.length;
+            const track = musicState.list[musicState.idx];
+            saveMusic();
+            retryStep = 0;
+            updateMusicUI();
+            try {
+                let src = track.url || '';
+                if (track.localKey) {
+                    const blob = await dbGet(track.localKey);
+                    if (request !== playRequest) return;
+                    if (!blob) throw new Error('本地音频文件已失效，请重新导入');
+                    src = currentAudioBlobUrl = URL.createObjectURL(blob);
+                } else if (track.neteaseId) {
+                    setDlg.querySelector('#sf-mu-lrc-cur').textContent = '正在获取音源…';
+                    src = await resolvePlayableUrl(track, 0);
+                }
+                if (request !== playRequest) return;
+                if (!src || (!track.localKey && !/^https?:\/\//i.test(src))) throw new Error('未获取到可用音源');
+                audio.src = src;
+                loadTrackLyrics(track, request);
+                if (autoplay) await audio.play();
+            } catch (err) {
+                if (request !== playRequest) return;
+                showToast(err.name === 'NotAllowedError' ? '请点击播放按钮开始播放' : (err.message || '播放失败，请重试'));
+                setDlg.querySelector('#sf-mu-lrc-cur').textContent = '播放未成功，请重试或选择其他歌曲';
+            }
+            if (request === playRequest) updateMusicUI();
+        }
+
+        function playNextTrack(step = 1) {
+            if (!musicState.list.length) return;
+            if (musicState.mode === 'shuffle' && musicState.list.length > 1) {
+                let nxt = musicState.idx;
+                while (nxt === musicState.idx) nxt = Math.floor(Math.random() * musicState.list.length);
+                playTrackAt(nxt, true);
+            } else {
+                playTrackAt(musicState.idx + step, true);
+            }
+        }
+
+        audio.addEventListener('timeupdate', () => {
+            const cur = audio.currentTime || 0;
+            const dur = audio.duration || 0;
+            setDlg.querySelector('#sf-mu-cur-t').textContent = fmtTime(cur);
+            setDlg.querySelector('#sf-mu-dur-t').textContent = fmtTime(dur);
+            if (!isSeekingMusic && dur > 0) {
+                const seek = setDlg.querySelector('#sf-mu-seek');
+                seek.max = String(dur);
+                seek.value = String(cur);
+            }
+            renderLyricsAt(cur);
+        });
+        audio.addEventListener('play', updateMusicUI);
+        audio.addEventListener('pause', updateMusicUI);
+        audio.addEventListener('ended', () => {
+            if (musicState.mode === 'one') { audio.currentTime = 0; audio.play().catch(() => {}); }
+            else playNextTrack(1);
+        });
+        audio.addEventListener('error', async () => {
+            const track = musicState.list[musicState.idx];
+            const request = playRequest;
+            if (!audio.getAttribute('src')) return;
+            if (track?.neteaseId && retryStep < 2) {
+                retryStep++;
+                activeMetingIdx = (activeMetingIdx + 1) % METING_APIS.length;
+                const nextUrl = await resolvePlayableUrl(track, retryStep);
+                if (request !== playRequest) return;
+                if (/^https?:\/\//i.test(nextUrl) && nextUrl !== audio.src) {
+                    track.url = nextUrl;
+                    saveMusic();
+                    audio.src = nextUrl;
+                    audio.play().catch(() => {});
+                    return;
+                }
+            }
+            showToast('该曲目无法播放（可能是VIP或版权限制）');
+            updateMusicUI();
+        });
+
+        setDlg.querySelector('#sf-mu-play').addEventListener('click', () => {
+            if (!musicState.list.length) { showToast('请先搜索或导入歌曲'); return; }
+            if (!audio.src) { playTrackAt(musicState.idx, true); return; }
+            if (audio.paused) audio.play().catch(() => showToast('播放失败'));
+            else audio.pause();
+        });
+        setDlg.querySelector('#sf-mu-prev').addEventListener('click', () => playNextTrack(-1));
+        setDlg.querySelector('#sf-mu-next').addEventListener('click', () => playNextTrack(1));
+        setDlg.querySelector('#sf-mu-mode').addEventListener('click', () => {
+            const order = ['loop', 'one', 'shuffle'];
+            musicState.mode = order[(order.indexOf(musicState.mode) + 1) % order.length];
+            saveMusic(); updateMusicUI();
+            showToast(musicState.mode === 'loop' ? '列表循环' : musicState.mode === 'one' ? '单曲循环' : '随机播放');
+        });
+        setDlg.querySelector('#sf-mu-vol').addEventListener('input', e => {
+            musicState.volume = Number(e.target.value);
+            audio.volume = musicState.volume;
+            saveMusic();
+        });
+        const muSeek = setDlg.querySelector('#sf-mu-seek');
+        muSeek.addEventListener('pointerdown', () => { isSeekingMusic = true; });
+        muSeek.addEventListener('pointercancel', () => { isSeekingMusic = false; });
+        muSeek.addEventListener('blur', () => { isSeekingMusic = false; });
+        muSeek.addEventListener('input', () => { setDlg.querySelector('#sf-mu-cur-t').textContent = fmtTime(Number(muSeek.value)); });
+        muSeek.addEventListener('change', () => {
+            isSeekingMusic = false;
+            if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                audio.currentTime = Math.min(audio.duration, Math.max(0, Number(muSeek.value)));
+            }
+        });
+
+        async function runMusicSearch() {
+            const q = setDlg.querySelector('#sf-mu-query').value.trim();
+            if (!q) return showToast('请输入歌名或歌手');
+            if (/^https?:\/\//i.test(q)) { return importMusicLink(); }
+            const btn = setDlg.querySelector('#sf-mu-search-btn');
+            btn.disabled = true; btn.textContent = '搜索中…';
+            try {
+                const items = await searchSongsMultiSource(q);
+                const box = setDlg.querySelector('#sf-mu-search-box');
+                const resEl = setDlg.querySelector('#sf-mu-results');
+                setDlg.querySelector('#sf-mu-search-title').textContent = `搜索结果 · ${items.length} 首`;
+                resEl.replaceChildren();
+                items.forEach(item => {
+                    const row = document.createElement('div');
+                    row.tabIndex = 0;
+                row.setAttribute('role', 'button');
+                row.addEventListener('keydown', e => { if (e.target === row && ['Enter', ' '].includes(e.key)) { e.preventDefault(); row.click(); } });
+                row.className = 'sf-mu-row';
+                    const thumb = document.createElement('div');
+                    thumb.className = 'sf-mu-thumb';
+                    setCoverBox(thumb, item.pic || '', '<span style="font-size:13px;">♪</span>');
+                    row.appendChild(thumb);
+                    const meta = document.createElement('div');
+                    meta.className = 'sf-mu-row-meta';
+                    const nm = document.createElement('div');
+                    nm.className = 'sf-mu-row-name'; nm.textContent = item.title;
+                    const sub = document.createElement('div');
+                    sub.className = 'sf-mu-row-sub'; sub.textContent = item.artist;
+                    meta.append(nm, sub);
+
+                    const addBtn = document.createElement('button');
+                    addBtn.type = 'button'; addBtn.className = 'sf-mu-row-act'; addBtn.textContent = '+';
+                    addBtn.title = '加入列表';
+                    addBtn.addEventListener('click', e => {
+                        e.stopPropagation();
+                        musicState.list.push(item);
+                        saveMusic(); updateMusicUI();
+                        showToast(`已加入：${item.title}`);
+                    });
+
+                    row.addEventListener('click', () => {
+                        musicState.list.push(item);
+                        saveMusic();
+                        playTrackAt(musicState.list.length - 1, true);
+                    });
+                    row.append(meta, addBtn);
+                    resEl.appendChild(row);
+                });
+                box.style.display = 'block';
+            } catch (err) {
+                showToast(err?.message || '搜歌失败');
+            } finally {
+                btn.disabled = false; btn.textContent = '搜索';
+            }
+        }
+
+        async function importMusicLink() {
+            const raw = setDlg.querySelector('#sf-mu-query').value.trim();
+            if (!raw) return showToast('请先在输入框粘贴网易云链接/ID 或音频直链');
+            const btn = setDlg.querySelector('#sf-mu-import-link');
+            btn.disabled = true; btn.textContent = '解析中…';
+            try {
+                const link = /^https?:\/\//i.test(raw) ? new URL(raw) : null;
+                const isNetease = link && /(^|\.)music\.163\.com$/i.test(link.hostname);
+                const plMatch = isNetease ? raw.match(/playlist[^\d]*(\d+)/i) : null;
+                const songMatch = (isNetease ? raw.match(/song[^\d]*(\d+)/i) : null) || (/^\d{5,12}$/.test(raw) ? [raw, raw] : null);
+                if (plMatch) {
+                    const data = await metingFetch('playlist', plMatch[1]);
+                    const items = (Array.isArray(data) ? data : []).map(it => {
+                        const url = String(it?.url || '');
+                        const m = url.match(/[?&]id=(\d+)/);
+                        return makeTrackObj({
+                            title: it.name || it.title,
+                            artist: it.artist || it.author,
+                            url, pic: it.pic || '', lrc: it.lrc || '',
+                            neteaseId: it.id || (m ? m[1] : '')
+                        });
+                    });
+                    if (!items.length) throw new Error('歌单为空或无法解析');
+                    musicState.list.push(...items);
+                    saveMusic(); updateMusicUI();
+                    showToast(`已导入歌单 ${items.length} 首歌曲`);
+                } else if (songMatch) {
+                    const item = makeTrackObj({ title: `单曲 ${songMatch[1]}`, artist: '网易云', neteaseId: songMatch[1] });
+                    try {
+                        const data = await metingFetch('song', songMatch[1]);
+                        const first = Array.isArray(data) ? data[0] : data;
+                        if (first) {
+                            item.title = first.name || first.title || item.title;
+                            item.artist = first.artist || first.author || item.artist;
+                            item.url = first.url || '';
+                            item.pic = first.pic || '';
+                            item.lrc = first.lrc || '';
+                        }
+                    } catch {}
+                    musicState.list.push(item);
+                    saveMusic();
+                    playTrackAt(musicState.list.length - 1, true);
+                    showToast(`已导入：${item.title}`);
+                } else if (/^https?:\/\//i.test(raw)) {
+                    const cleanName = decodeURIComponent(raw.split('/').pop()?.split('?')[0] || '网络音频').replace(/\.[^.]+$/, '');
+                    musicState.list.push(makeTrackObj({ title: cleanName || '网络音频', artist: '音频直链', url: raw }));
+                    saveMusic();
+                    playTrackAt(musicState.list.length - 1, true);
+                    showToast('已添加音频直链');
+                } else {
+                    throw new Error('请粘贴网易云链接或直接点「搜索」');
+                }
+                setDlg.querySelector('#sf-mu-query').value = '';
+            } catch (err) {
+                showToast(err?.message || '解析失败');
+            } finally {
+                btn.disabled = false; btn.textContent = '导入链接/歌单';
+            }
+        }
+
+        setDlg.querySelector('#sf-mu-search-btn').addEventListener('click', runMusicSearch);
+        setDlg.querySelector('#sf-mu-query').addEventListener('keydown', e => {
+            e.stopPropagation();
+            if (e.key === 'Enter') { e.preventDefault(); runMusicSearch(); }
+        });
+        setDlg.querySelector('#sf-mu-close-search').addEventListener('click', () => {
+            setDlg.querySelector('#sf-mu-search-box').style.display = 'none';
+        });
+        setDlg.querySelector('#sf-mu-import-link').addEventListener('click', importMusicLink);
+        setDlg.querySelector('#sf-mu-upload-btn').addEventListener('click', () => setDlg.querySelector('#sf-mu-file').click());
+        setDlg.querySelector('#sf-mu-file').addEventListener('change', async e => {
+            const files = [...(e.target.files || [])];
+            e.target.value = '';
+            if (!files.length) return;
+            let added = 0;
+            for (const f of files) {
+                try {
+                    const key = `audio:${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+                    await dbPut(key, f);
+                    const name = (f.name || '本地音频').replace(/\.[^.]+$/, '');
+                    musicState.list.push(makeTrackObj({ title: name, artist: '本地音乐', localKey: key }));
+                    added++;
+                } catch {}
+            }
+            if (added < files.length) showToast('部分音频未能保存，请检查存储空间');
+            if (added) {
+                saveMusic(); updateMusicUI();
+                showToast(`已导入 ${added} 首本地音频`);
+                if (!audio.src) playTrackAt(musicState.list.length - added, true);
+            }
+        });
+        setDlg.querySelector('#sf-mu-clear-btn').addEventListener('click', async () => {
+            if (!musicState.list.length) return;
+            resetMusicSource();
+            const removedTracks = musicState.list;
+            musicState.list = []; musicState.idx = 0; parsedLyrics = [];
+            for (const t of removedTracks) if (t.localKey) void dbDel(t.localKey);
+            saveMusic(); updateMusicUI(); renderLyricsAt(0);
+            showToast('播放列表已清空');
+        });
+
+        for (const [id, label] of Object.entries({'sf-mu-seek':'播放进度', 'sf-mu-vol':'音量', 'sf-mu-query':'搜索歌曲或输入音频链接'})) {
+            setDlg.querySelector('#' + id).setAttribute('aria-label', label);
+        }
+        updateMusicUI();
 
         /* ---- 右上角消息信息与思维链抽屉 ---- */
         const infoDlg = document.createElement('dialog');
@@ -814,7 +1594,7 @@
 
         function updateHeaderFooter(list = messages()) {
             if (!active) {
-                setText(heading, '墨卷阅读');
+                setText(heading, '大番茄🍅');
                 setText(footLeft, '');
                 setText(footRight, '');
                 return;
@@ -1605,14 +2385,14 @@
         extBtn.id = 'sf-ext-btn';
         extBtn.type = 'button';
         extBtn.className = 'menu_button';
-        extBtn.innerHTML = `${ICONS.fabBook}<span>墨卷 · 小说阅读器（打开控制台）</span>`;
+        extBtn.innerHTML = `${ICONS.fabBook}<span>大番茄🍅（打开控制台）</span>`;
         extBtn.addEventListener('click', openSettings);
         extBox.appendChild(extBtn);
 
         const wandEntry = document.createElement('div');
         wandEntry.id = 'sf-wand-entry';
         wandEntry.className = 'list-group-item flex-container flexGap5';
-        wandEntry.innerHTML = `<div class="extensionsMenuExtensionButton" style="display:inline-flex;align-items:center;justify-content:center;">${ICONS.fabBook}</div><span>墨卷阅读设置</span>`;
+        wandEntry.innerHTML = `<div class="extensionsMenuExtensionButton" style="display:inline-flex;align-items:center;justify-content:center;">${ICONS.fabBook}</div><span>大番茄🍅设置</span>`;
         wandEntry.addEventListener('click', openSettings);
 
         const mountEntries = () => {
