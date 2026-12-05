@@ -56,6 +56,7 @@
             bottomSpace: 18,
             flipMode: 'curl',
             hideFloat: false,
+            fastTurn: false,
             backgroundId: null,
             backgroundEnabled: false,
             floatX: 1,
@@ -560,6 +561,11 @@
             </div>
             <div class="sf-pane" data-pane="pref">
                 <label class="sf-switch-row">
+                    <span>长消息流畅模式</span>
+                    <input type="checkbox" name="fastTurn" aria-describedby="sf-fast-turn-help">
+                </label>
+                <p class="sf-note" id="sf-fast-turn-help">跳过翻页样式缓存与预热，减少长消息卡顿。翻页过程中可能暂时丢失颜色、首行缩进或卡片样式；翻页结束后恢复正常。默认关闭。</p>
+                <label class="sf-switch-row">
                     <span>隐藏悬浮球</span>
                     <input type="checkbox" name="hideFloat">
                 </label>
@@ -879,40 +885,52 @@
             nxtEl.textContent = parsedLyrics[ans + 1]?.text || '';
         }
 
+        const lyricRequests = new WeakMap();
+        async function fetchTrackLyrics(track) {
+            let raw = '';
+            if (track.lrc && /^https?:\/\//i.test(track.lrc)) {
+                raw = await (await fetchWithTimeout(track.lrc, 6000)).text();
+            } else if (track.lrc && track.lrc.includes('[')) raw = track.lrc;
+            else if (track.neteaseId) {
+                try {
+                    const r = await fetchWithTimeout(`https://music-api.gdstudio.xyz/api.php?types=lyric&source=${encodeURIComponent(track.source || 'netease')}&id=${encodeURIComponent(track.neteaseId)}`, 6000);
+                    raw = (await r.json())?.lyric || '';
+                } catch {}
+                if (!raw) { try { raw = await metingFetch('lrc', track.neteaseId); } catch {} }
+            }
+            return parseLrc(raw);
+        }
         async function loadTrackLyrics(track, request) {
             parsedLyrics = [];
             renderLyricsAt(0);
             if (!track) return;
             try {
-                let raw = '';
-                if (track.lrc && /^https?:\/\//i.test(track.lrc)) {
-                    const r = await fetchWithTimeout(track.lrc, 6000);
-                    raw = await r.text();
-                } else if (track.lrc && track.lrc.includes('[')) {
-                    raw = track.lrc;
-                } else if (track.neteaseId) {
-                    try {
-                        const r = await fetchWithTimeout(`https://music-api.gdstudio.xyz/api.php?types=lyric&source=${encodeURIComponent(track.source || 'netease')}&id=${encodeURIComponent(track.neteaseId)}`, 6000);
-                        const d = await r.json();
-                        raw = d?.lyric || '';
-                    } catch {}
-                    if (!raw) {
-                        try { raw = await metingFetch('lrc', track.neteaseId); } catch {}
-                    }
+                let pending = lyricRequests.get(track);
+                if (!pending) {
+                    pending = fetchTrackLyrics(track);
+                    lyricRequests.set(track, pending);
+                    pending.then(lines => { if (!lines.length) lyricRequests.delete(track); }, () => lyricRequests.delete(track));
                 }
+                const lyrics = await pending;
                 if (request === playRequest && musicState.list[musicState.idx]?.id === track.id) {
-                    parsedLyrics = parseLrc(raw);
+                    parsedLyrics = lyrics;
                     renderLyricsAt(audio.currentTime || 0);
                 }
             } catch {}
         }
 
+        let renderedPlaylist = '';
+        let renderedCover = null;
         function updateMusicUI() {
             const track = musicState.list[musicState.idx] || null;
             setDlg.querySelector('#sf-mu-title').textContent = track ? track.title : '还没有选择歌曲';
             setDlg.querySelector('#sf-mu-artist').textContent = track ? track.artist : '搜索歌曲、粘贴网易云链接或导入本地音频';
             const cov = setDlg.querySelector('#sf-mu-cover');
-            setCoverBox(cov, track?.pic || '', ICONS.note);
+            const cover = track?.pic || '';
+            if (cover !== renderedCover) {
+                renderedCover = cover;
+                setCoverBox(cov, cover, ICONS.note);
+            }
             if (track && !track.pic && (track.neteaseId || track.picId)) {
                 resolveTrackCover(track);
             }
@@ -927,6 +945,12 @@
             setDlg.querySelector('#sf-mu-cnt').textContent = String(musicState.list.length);
 
             const listEl = setDlg.querySelector('#sf-mu-playlist');
+            const signature = JSON.stringify(musicState.list.map(t => [t.id, t.title, t.artist, t.pic, t.localKey]));
+            if (signature === renderedPlaylist) {
+                [...listEl.children].forEach((row, i) => row.classList.toggle('is-active', i === musicState.idx && !!musicState.list.length));
+                return;
+            }
+            renderedPlaylist = signature;
             listEl.replaceChildren();
             if (!musicState.list.length) {
                 const empty = document.createElement('p');
@@ -1589,9 +1613,9 @@
                 if (!enabled || turning || !active) return;
                 const list = messages();
                 const idx = list.indexOf(active);
-                const next = idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null;
+                const neighbors = new Set(settings.fastTurn ? [] : [list[idx - 1], list[idx + 1]].filter(Boolean));
                 for (const m of list) {
-                    if (m === next) {
+                    if (neighbors.has(m)) {
                         if (!m.classList.contains('sf-preload')) {
                             m.classList.add('sf-preload');
                             applyColumnsTo(m);
@@ -1600,6 +1624,7 @@
                         m.classList.remove('sf-preload');
                     }
                 }
+                scheduleSnapshotWarmup();
             }, 320);
         }
 
@@ -1782,13 +1807,67 @@
         }
 
         let snapshotSerial = 0;
+        let snapshotWarmupTimer = 0;
+        let snapshotWarmupGeneration = 0;
+        function scheduleSnapshotWarmup() {
+            clearTimeout(snapshotWarmupTimer);
+            const generation = ++snapshotWarmupGeneration;
+            if (settings.fastTurn) return;
+            snapshotWarmupTimer = setTimeout(async () => {
+                const source = active;
+                if (!enabled || !source || turning || messageSnapshotCache || document.hidden) return;
+                const interacting = () => source.matches(':hover') || source.querySelector(':hover') || source.contains(document.activeElement);
+                if (interacting()) return;
+                if (snapshotSource !== source) {
+                    snapshotContentObserver.disconnect();
+                    snapshotSource = source;
+                    snapshotContentObserver.observe(source, { subtree: true, childList: true, characterData: true, attributes: true });
+                }
+                if (source.getAnimations?.({ subtree: true }).some(a => a.playState === 'running')) return;
+                // Only freeze the active layer: hidden neighbors have different
+                // selectors/opacity. Their column layout is precomputed separately.
+                const scope = `sf${++snapshotSerial}`;
+                const geometry = `${source.clientWidth}:${source.clientHeight}:${getViewport(source)?.clientWidth}:${getViewport(source)?.clientHeight}:${chat.style.cssText}`;
+                const template = source.cloneNode(true);
+                const originals = [source, ...source.querySelectorAll('*')];
+                const copies = [template, ...template.querySelectorAll('*')];
+                const styles = [];
+                const mutations = new MutationObserver(() => { cancelled = true; });
+                let cancelled = false;
+                mutations.observe(source, { subtree: true, attributes: true, childList: true, characterData: true });
+                try {
+                    for (let i = 0; i < originals.length;) {
+                        await new Promise(resolve => setTimeout(resolve, 16));
+                        if (cancelled || generation !== snapshotWarmupGeneration || !enabled || active !== source || turning || document.hidden || interacting()) return;
+                        const start = performance.now();
+                        do {
+                            freezeSnapshotTree(originals[i], copies[i], `${scope}-message-${i}`, styles, true);
+                            i++;
+                        } while (i < originals.length && performance.now() - start < 4);
+                    }
+                    if (mutations.takeRecords().length || cancelled || generation !== snapshotWarmupGeneration || interacting()) return;
+                    template.style.setProperty('margin', '0 auto', 'important');
+                    template.querySelectorAll('style, link[rel="stylesheet"]').forEach(n => n.remove());
+                    sanitizeCloneTree(template, true);
+                    // Feed the prepared tree through the same validity checks as
+                    // synchronous snapshots; never publish partially built work.
+                    preparedSnapshot = { source, template, styles, geometry };
+                } finally { mutations.disconnect(); }
+            }, 180);
+        }
+        let preparedSnapshot = null;
+        chat.addEventListener('pointerdown', () => {
+            snapshotWarmupGeneration++;
+            clearTimeout(snapshotWarmupTimer);
+        }, { passive: true });
         // Keep only the current message's detached template, never a copy of
         // the entire chat. Media remains live-sampled for each turn.
         let messageSnapshotCache = null;
-        const invalidateSnapshot = () => { messageSnapshotCache = null; };
+        const invalidateSnapshot = () => { messageSnapshotCache = null; preparedSnapshot = null; snapshotWarmupGeneration++; clearTimeout(snapshotWarmupTimer); };
         const snapshotContentObserver = new MutationObserver(invalidateSnapshot);
         let snapshotSource = null;
         const snapshotThemeObserver = new MutationObserver(invalidateSnapshot);
+        function observeSnapshotTheme() {
         snapshotThemeObserver.observe(document.head, { subtree: true, childList: true, characterData: true, attributes: true });
         for (const el of [document.documentElement, document.body, sheld]) {
             snapshotThemeObserver.observe(el, { attributes: true, attributeFilter: ['class', 'style'] });
@@ -1796,6 +1875,7 @@
         // #chat's inline transform/shadow/z-index change on every animation;
         // those are motion, not changes to the message's resolved appearance.
         snapshotThemeObserver.observe(chat, { attributes: true, attributeFilter: ['class'] });
+        }
         window.addEventListener('resize', invalidateSnapshot, { passive: true });
         document.fonts?.addEventListener('loadingdone', invalidateSnapshot);
         chat.addEventListener('load', invalidateSnapshot, true);
@@ -1805,11 +1885,12 @@
         document.head.addEventListener('load', invalidateSnapshot, true);
 
         function messageSnapshot(source, scope, rules) {
+            snapshotWarmupGeneration++;
             if (snapshotSource !== source) {
                 snapshotContentObserver.disconnect();
                 snapshotSource = source;
                 snapshotContentObserver.observe(source, { subtree: true, childList: true, characterData: true, attributes: true });
-                invalidateSnapshot();
+                messageSnapshotCache = null;
             }
             // Drain queued records as a theme/content edit can occur in the
             // same task as the gesture, before MutationObserver's callback.
@@ -1825,9 +1906,12 @@
             const dynamic = source.getAnimations?.({ subtree: true }).some(a => a.playState === 'running');
             let cached = messageSnapshotCache;
             if (!cached || cached.key !== key || cached.hovered !== hovered || cached.focused !== focused || dynamic) {
-                const template = source.cloneNode(true);
-                const styles = [];
-                freezeSnapshotTree(source, template, `${scope}-message`, styles);
+                const geometry = `${source.clientWidth}:${source.clientHeight}:${viewport?.clientWidth}:${viewport?.clientHeight}:${chat.style.cssText}`;
+                const prepared = preparedSnapshot?.source === source && preparedSnapshot.geometry === geometry && !dynamic && !hovered && !focused ? preparedSnapshot : null;
+                const template = prepared?.template || source.cloneNode(true);
+                const styles = prepared?.styles || [];
+                if (!prepared) freezeSnapshotTree(source, template, `${scope}-message`, styles);
+                preparedSnapshot = null;
                 template.style.setProperty('margin', '0 auto', 'important');
                 template.querySelectorAll('style, link[rel="stylesheet"]').forEach(node => node.remove());
                 sanitizeCloneTree(template, true);
@@ -1841,9 +1925,9 @@
         // A clone leaves #chat and loses ancestor/ID-scoped theme rules. Freeze
         // the resolved presentation before changing the live page, including
         // generated decorations; do not copy only a small typography whitelist.
-        function freezeSnapshotTree(source, clone, scope, rules) {
-            const originals = [source, ...source.querySelectorAll('*')];
-            const copies = [clone, ...clone.querySelectorAll('*')];
+        function freezeSnapshotTree(source, clone, scope, rules, single = false) {
+            const originals = single ? [source] : [source, ...source.querySelectorAll('*')];
+            const copies = single ? [clone] : [clone, ...clone.querySelectorAll('*')];
             originals.forEach((original, index) => {
                 const copy = copies[index];
                 if (!copy || !copy.style || /^(SCRIPT|STYLE|LINK)$/.test(original.tagName)) return;
@@ -1853,7 +1937,7 @@
                 }
                 copy.style.setProperty('animation', 'none', 'important');
                 copy.style.setProperty('transition', 'none', 'important');
-                const key = `${scope}-${index}`;
+                const key = single ? scope : `${scope}-${index}`;
                 copy.setAttribute('data-sf-snapshot', key);
                 for (const pseudo of ['::before', '::after', '::marker']) {
                     if (pseudo === '::marker' && computed.display !== 'list-item') continue;
@@ -1890,12 +1974,12 @@
             hClone.className = 'sf-header-clone';
             hClone.querySelector('#sf-heading')?.classList.add('sf-heading-clone');
             hClone.querySelector('#sf-info-btn')?.classList.add('sf-info-btn-clone');
-            freezeSnapshotTree(header, hClone, `${scope}-header`, frozenRules);
+            if (!settings.fastTurn) freezeSnapshotTree(header, hClone, `${scope}-header`, frozenRules);
             hClone.style.setProperty('margin', '0 auto', 'important');
             sanitizeCloneTree(hClone, true);
 
             const liveMedia = [...active.querySelectorAll('iframe, canvas, video, object, embed')];
-            const mClone = messageSnapshot(active, scope, frozenRules);
+            const mClone = settings.fastTurn ? active.cloneNode(true) : messageSnapshot(active, scope, frozenRules);
             const cloneMedia = [...mClone.querySelectorAll('iframe, canvas, video, object, embed')];
             cloneMedia.forEach((cNode, idx) => {
                 const orig = liveMedia[idx];
@@ -1916,7 +2000,7 @@
 
             const fClone = footer.cloneNode(true);
             fClone.className = 'sf-footer-clone';
-            freezeSnapshotTree(footer, fClone, `${scope}-footer`, frozenRules);
+            if (!settings.fastTurn) freezeSnapshotTree(footer, fClone, `${scope}-footer`, frozenRules);
             fClone.style.setProperty('margin', '0 auto', 'important');
             sanitizeCloneTree(fClone, true);
 
@@ -2088,11 +2172,13 @@
         const schedule = () => { if (enabled && !frame) frame = requestAnimationFrame(sync); };
 
         function setEnabled(val) {
+            if (appearanceFrame) { saveSettings(); applyAppearance(); }
             cancelTurn();
             enabled = !!val;
             document.documentElement.classList.toggle('sf-lock', enabled);
             document.body.classList.toggle('sf-reading', enabled);
             if (enabled) {
+                observeSnapshotTheme();
                 lockSheldHeight(false);
                 setTopBar(false);
                 setBotBar(false);
@@ -2102,6 +2188,14 @@
                 sync();
                 requestAnimationFrame(layout);
             } else {
+                snapshotThemeObserver.disconnect();
+                cancelAnimationFrame(frame);
+                cancelAnimationFrame(vpRaf);
+                frame = 0;
+                vpRaf = 0;
+                cancelAnimationFrame(appearanceFrame);
+                appearanceFrame = 0;
+                clearInterval(infoTimer);
                 lockSheldHeight(false);
                 if (infoDlg.open) infoDlg.close();
                 if (dirDlg.open) dirDlg.close();
@@ -2120,7 +2214,17 @@
         }
 
         /* ---- 外观与设置控制 ---- */
+        let appearanceFrame = 0;
+        function queueAppearance() {
+            if (appearanceFrame) return;
+            appearanceFrame = requestAnimationFrame(() => {
+                appearanceFrame = 0;
+                saveSettings();
+                applyAppearance();
+            });
+        }
         function applyAppearance() {
+            if (appearanceFrame) { cancelAnimationFrame(appearanceFrame); appearanceFrame = 0; }
             invalidateSnapshot();
             const rootStyle = document.documentElement.style;
             const selBg = backgrounds.find(b => b.id === settings.backgroundId);
@@ -2155,6 +2259,7 @@
             if (enabled) syncStatusBarColor(true);
             syncSettingsUI();
             if (enabled) layout();
+            if (enabled) scheduleSnapshotWarmup();
         }
 
         function syncSettingsUI() {
@@ -2167,6 +2272,7 @@
             setDlg.querySelector('[name="accent"]').value = settings.accent || derivePalette(currentBaseBg, settings.ink).accent;
             setDlg.querySelector('[data-act="reset-accent"]').disabled = !settings.accent;
             setDlg.querySelector('[name="hideFloat"]').checked = !!settings.hideFloat;
+            setDlg.querySelector('[name="fastTurn"]').checked = !!settings.fastTurn;
             setDlg.querySelector('[data-out="fontSize"]').textContent = settings.fontSize + 'px';
             setDlg.querySelector('[data-out="lineHeight"]').textContent = settings.lineHeight.toFixed(1);
             setDlg.querySelector('[data-out="sideSpace"]').textContent = settings.sideSpace + 'px';
@@ -2296,8 +2402,22 @@
         });
         ['sideSpace', 'topSpace', 'bottomSpace', 'paraGap'].forEach(k => {
             setDlg.querySelector(`[name="${k}"]`).addEventListener('input', e => {
-                settings[k] = Number(e.target.value); saveSettings(); applyAppearance();
+                settings[k] = Number(e.target.value); queueAppearance();
             });
+        });
+        setDlg.querySelector('[name="fastTurn"]').addEventListener('change', e => {
+            cancelTurn();
+            settings.fastTurn = e.target.checked;
+            invalidateSnapshot();
+            if (settings.fastTurn) {
+                snapshotContentObserver.disconnect();
+                snapshotSource = null;
+                clearTimeout(preloadTimer);
+                chat.querySelectorAll('.sf-preload').forEach(el => el.classList.remove('sf-preload'));
+            }
+            saveSettings();
+            applyAppearance();
+            if (!settings.fastTurn) schedulePreloadNeighbor();
         });
         setDlg.querySelector('[name="hideFloat"]').addEventListener('change', e => {
             settings.hideFloat = e.target.checked; saveSettings(); applyAppearance();
@@ -2519,7 +2639,20 @@
             if (!wandEntry.isConnected) document.querySelector('#extensionsMenu')?.appendChild(wandEntry);
         };
         mountEntries();
-        new MutationObserver(mountEntries).observe(document.body, { childList: true, subtree: true });
+        // Watch only the mount points and their ancestor chain. Changes inside
+        // chat text, lyrics or playlists cannot remove our menu entries.
+        const entryObserver = new MutationObserver(() => { mountEntries(); observeEntryParents(); });
+        function observeEntryParents() {
+            entryObserver.disconnect();
+            const parents = new Set([document.body]);
+            for (const target of [extBox, wandEntry, document.getElementById('extensions_settings'), document.getElementById('extensionsMenu')]) {
+                for (let el = target?.parentElement; el; el = el.parentElement) parents.add(el);
+            }
+            for (const el of parents) entryObserver.observe(el, { childList: true });
+            // Before host menus exist, discover them even when inserted deeply.
+            if (!extBox.isConnected || !wandEntry.isConnected) entryObserver.observe(document.body, { childList: true, subtree: true });
+        }
+        observeEntryParents();
 
         /* ---- 底部进度坞事件（仅保留目录按钮与精简章节进度文本） ---- */
         const prog = dock.querySelector('#sf-prog');
