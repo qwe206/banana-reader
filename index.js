@@ -3,12 +3,27 @@
 
     const boot = () => {
         const chat = document.querySelector('#chat');
-        if (!chat || document.getElementById('sf-fab')) return;
+        const sheld = document.getElementById('sheld');
+        if (!chat || !sheld || document.getElementById('sf-fab')) return;
 
         const STORAGE_KEY = 'st_folio_reader_v1';
         const DB_NAME = 'st_folio_reader_assets';
         const DB_STORE = 'assets';
         const MAX_BG = 6;
+
+        /* ---- 精致线性矢量图标集（彻底移除廉价 Emoji 与粗糙字符符号） ---- */
+        const ICONS = {
+            fabBook: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.2C10.2 4.9 7.6 4.4 4.8 4.6A1.8 1.8 0 0 0 3 6.4v11.1c0 .95.78 1.7 1.73 1.66 2.75-.12 5.27.42 7.27 1.84 2-1.42 4.52-1.96 7.27-1.84A1.7 1.7 0 0 0 21 17.5V6.4a1.8 1.8 0 0 0-1.8-1.8c-2.8-.2-5.4.3-7.2 1.6Z"/><path d="M12 6.2V21"/><path d="M17.8 4.65v5.15l-1.3-.95-1.3.95V4.9"/></svg>',
+            more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.25" fill="currentColor"/><circle cx="12" cy="12" r="1.25" fill="currentColor"/><circle cx="19" cy="12" r="1.25" fill="currentColor"/></svg>',
+            toc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1" fill="currentColor" stroke="none"/></svg>',
+            sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>',
+            prev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
+            next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
+            close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+            minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>',
+            plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+            imagePlus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/></svg>'
+        };
 
         const DEFAULTS = {
             paper: '#d4dae0',
@@ -69,9 +84,156 @@
         let dbPromise = null;
         let backgrounds = [];
         let bgBusy = false;
+        let currentBaseBg = settings.paper;
 
         const saveSettings = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch {} };
         const messages = () => [...chat.querySelectorAll('.mes[mesid]')];
+
+        /* ---- 动态色彩推导公式（高纯度 + 低明度衍生强调色，并支持背景图取色） ---- */
+        function hexToRgb(hex) {
+            const s = String(hex || '').trim().replace(/^#/, '');
+            if (s.length === 3) {
+                return [
+                    parseInt(s[0] + s[0], 16) || 0,
+                    parseInt(s[1] + s[1], 16) || 0,
+                    parseInt(s[2] + s[2], 16) || 0
+                ];
+            }
+            if (s.length >= 6) {
+                return [
+                    parseInt(s.slice(0, 2), 16) || 0,
+                    parseInt(s.slice(2, 4), 16) || 0,
+                    parseInt(s.slice(4, 6), 16) || 0
+                ];
+            }
+            return [212, 218, 224];
+        }
+
+        function rgbToHex(r, g, b) {
+            const c = v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+            return `#${c(r)}${c(g)}${c(b)}`;
+        }
+
+        function rgbToHsb(r, g, b) {
+            const nr = r / 255, ng = g / 255, nb = b / 255;
+            const max = Math.max(nr, ng, nb), min = Math.min(nr, ng, nb);
+            const d = max - min;
+            let h = 0;
+            if (d > 0) {
+                if (max === nr) h = ((ng - nb) / d + (ng < nb ? 6 : 0)) * 60;
+                else if (max === ng) h = ((nb - nr) / d + 2) * 60;
+                else h = ((nr - ng) / d + 4) * 60;
+            }
+            const s = max === 0 ? 0 : (d / max) * 100;
+            const v = max * 100;
+            return [h, s, v];
+        }
+
+        function hsbToRgb(h, s, v) {
+            const nh = ((h % 360) + 360) % 360;
+            const ns = Math.max(0, Math.min(100, s)) / 100;
+            const nv = Math.max(0, Math.min(100, v)) / 100;
+            const c = nv * ns;
+            const x = c * (1 - Math.abs(((nh / 60) % 2) - 1));
+            const m = nv - c;
+            let r1 = 0, g1 = 0, b1 = 0;
+            if (nh < 60) [r1, g1, b1] = [c, x, 0];
+            else if (nh < 120) [r1, g1, b1] = [x, c, 0];
+            else if (nh < 180) [r1, g1, b1] = [0, c, x];
+            else if (nh < 240) [r1, g1, b1] = [0, x, c];
+            else if (nh < 300) [r1, g1, b1] = [x, 0, c];
+            else [r1, g1, b1] = [c, 0, x];
+            return [(r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255];
+        }
+
+        function hsbToHex(h, s, v) {
+            const [r, g, b] = hsbToRgb(h, s, v);
+            return rgbToHex(r, g, b);
+        }
+
+        function relLuminance(r, g, b) {
+            const f = v => {
+                const n = v / 255;
+                return n <= 0.03928 ? n / 12.92 : Math.pow((n + 0.055) / 1.055, 2.4);
+            };
+            return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+        }
+
+        function contrastRatio(l1, l2) {
+            return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        }
+
+        function extractImageColor(img) {
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = 24;
+                canvas.height = 24;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                if (!ctx) return null;
+                ctx.drawImage(img, 0, 0, 24, 24);
+                const { data } = ctx.getImageData(0, 0, 24, 24);
+                let rSum = 0, gSum = 0, bSum = 0, wSum = 0;
+                for (let i = 0; i < data.length; i += 4) {
+                    const a = data[i + 3] / 255;
+                    if (a < 0.35) continue;
+                    const px = (i / 4) % 24, py = Math.floor((i / 4) / 24);
+                    const centerBias = 1.25 - 0.5 * (Math.hypot(px - 11.5, py - 11.5) / 16.5);
+                    const w = a * centerBias;
+                    rSum += data[i] * w;
+                    gSum += data[i + 1] * w;
+                    bSum += data[i + 2] * w;
+                    wSum += w;
+                }
+                if (wSum > 0) return rgbToHex(rSum / wSum, gSum / wSum, bSum / wSum);
+            } catch {}
+            return null;
+        }
+
+        function derivePalette(baseHex, inkHex) {
+            const [br, bg, bb] = hexToRgb(baseHex);
+            const [ir, ig, ib] = hexToRgb(inkHex);
+            const [hRaw, s, v] = rgbToHsb(br, bg, bb);
+            const h = s < 1.5 ? 212 : hRaw;
+            const baseLum = relLuminance(br, bg, bb);
+            const inkLum = relLuminance(ir, ig, ib);
+            const isDark = baseLum < 0.24;
+
+            // 核心公式：将阅读背景色提升纯度 (S↑)、压低明度 (B↓) 得到图标、边框与滑块主色；深色背景下自动保证清晰可读度
+            let accentHex;
+            if (!isDark) {
+                const sAcc = s < 2 ? 12 : Math.min(72, Math.round(s * 2.15 + 22));
+                const vAcc = Math.max(28, Math.min(52, Math.round(v * 0.48)));
+                accentHex = hsbToHex(h, sAcc, vAcc);
+            } else {
+                const sAcc = s < 2 ? 14 : Math.min(64, Math.round(s * 1.85 + 24));
+                const vAcc = Math.min(82, Math.max(64, Math.round(84 - v * 0.55)));
+                accentHex = hsbToHex(h, sAcc, vAcc);
+            }
+
+            let uiFg = inkHex;
+            if (contrastRatio(baseLum, inkLum) < 3.2) {
+                uiFg = isDark
+                    ? hsbToHex(h, Math.min(16, Math.round(s * 0.45)), 92)
+                    : hsbToHex(h, Math.min(28, Math.round(s * 0.85 + 8)), 20);
+            }
+
+            const [ar, ag, ab] = hexToRgb(accentHex);
+            const [fr, fg, fb] = hexToRgb(uiFg);
+            const accLum = relLuminance(ar, ag, ab);
+            const accentFg = accLum > 0.40 ? '#181c22' : '#ffffff';
+
+            return {
+                uiBg: rgbToHex(br, bg, bb),
+                uiFg,
+                uiMuted: `rgba(${fr}, ${fg}, ${fb}, 0.62)`,
+                uiCard: isDark ? `rgba(255, 255, 255, 0.06)` : `rgba(${ar}, ${ag}, ${ab}, 0.06)`,
+                accent: accentHex,
+                accentFg,
+                accentSoft: `rgba(${ar}, ${ag}, ${ab}, ${isDark ? 0.20 : 0.13})`,
+                border: `rgba(${ar}, ${ag}, ${ab}, ${isDark ? 0.28 : 0.22})`,
+                borderStrong: `rgba(${ar}, ${ag}, ${ab}, ${isDark ? 0.44 : 0.36})`
+            };
+        }
 
         function showToast(msg) {
             let el = document.getElementById('sf-toast');
@@ -97,9 +259,9 @@
                 } else if (origThemeColor === null) {
                     origThemeColor = meta.getAttribute('content') || '';
                 }
-                meta.setAttribute('content', settings.paper);
-                document.documentElement.style.setProperty('background-color', settings.paper, 'important');
-                document.body.style.setProperty('background-color', settings.paper, 'important');
+                meta.setAttribute('content', currentBaseBg);
+                document.documentElement.style.setProperty('background-color', currentBaseBg, 'important');
+                document.body.style.setProperty('background-color', currentBaseBg, 'important');
             } else {
                 if (meta && origThemeColor !== null) {
                     if (origThemeColor) meta.setAttribute('content', origThemeColor);
@@ -142,7 +304,8 @@
             img.src = url;
             try { await img.decode(); }
             catch { URL.revokeObjectURL(url); throw new Error('图片无法解析'); }
-            return { id: item.id, name: item.name, blob: item.blob, url };
+            const avgColor = item.avgColor || extractImageColor(img) || settings.paper;
+            return { id: item.id, name: item.name, blob: item.blob, avgColor, url };
         }
 
         /* ---- 创建 UI 元素 ---- */
@@ -154,7 +317,7 @@
         infoBtn.id = 'sf-info-btn';
         infoBtn.type = 'button';
         infoBtn.setAttribute('aria-label', '消息信息与思维链');
-        infoBtn.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+        infoBtn.innerHTML = ICONS.more;
         header.append(heading, infoBtn);
 
         const footer = document.createElement('div');
@@ -167,12 +330,8 @@
         dock.id = 'sf-dock';
         dock.innerHTML = `
             <div class="sf-dock-top">
-                <span id="sf-dock-chap">第 0 章</span>
-                <div class="sf-dock-btns">
-                    <button type="button" class="sf-dock-btn" id="sf-dock-dir">目录</button>
-                    <button type="button" class="sf-dock-btn" id="sf-dock-top">顶栏</button>
-                    <button type="button" class="sf-dock-btn" id="sf-dock-set">控制面板</button>
-                </div>
+                <span id="sf-dock-chap">第1/1章，第1/1页</span>
+                <button type="button" class="sf-dock-btn" id="sf-dock-dir">${ICONS.toc}<span>目录</span></button>
             </div>
             <input type="range" id="sf-prog" min="0" max="0" step="1" value="0">
         `;
@@ -182,10 +341,10 @@
         fab.id = 'sf-fab';
         fab.type = 'button';
         fab.title = '点按进入阅读 / 打开控制面板，可拖动';
-        fab.innerHTML = '<svg viewBox="0 0 24 24"><path d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg>';
+        fab.innerHTML = ICONS.fabBook;
         document.body.appendChild(fab);
 
-        /* ---- 原创底部抽屉：阅读控制台 ---- */
+        /* ---- 底部抽屉：阅读控制台 ---- */
         const setDlg = document.createElement('dialog');
         setDlg.id = 'sf-settings';
         setDlg.className = 'sf-sheet';
@@ -195,7 +354,7 @@
                 <h2>阅读控制台</h2>
                 <div class="sf-head-actions">
                     <button type="button" class="sf-mode-pill" data-act="toggle-mode">进入阅读</button>
-                    <button type="button" class="sf-x-btn" data-act="close" aria-label="关闭">×</button>
+                    <button type="button" class="sf-x-btn" data-act="close" aria-label="关闭">${ICONS.close}</button>
                 </div>
             </div>
             <div class="sf-tabs">
@@ -224,17 +383,17 @@
                     <div class="sf-ctrl-row">
                         <span>字号</span>
                         <div class="sf-stepper">
-                            <button type="button" data-step="fontSize" data-delta="-1">−</button>
+                            <button type="button" data-step="fontSize" data-delta="-1" aria-label="减小字号">${ICONS.minus}</button>
                             <output data-out="fontSize"></output>
-                            <button type="button" data-step="fontSize" data-delta="1">+</button>
+                            <button type="button" data-step="fontSize" data-delta="1" aria-label="增大字号">${ICONS.plus}</button>
                         </div>
                     </div>
                     <div class="sf-ctrl-row">
                         <span>行高</span>
                         <div class="sf-stepper">
-                            <button type="button" data-step="lineHeight" data-delta="-0.1">−</button>
+                            <button type="button" data-step="lineHeight" data-delta="-0.1" aria-label="减小行高">${ICONS.minus}</button>
                             <output data-out="lineHeight"></output>
-                            <button type="button" data-step="lineHeight" data-delta="0.1">+</button>
+                            <button type="button" data-step="lineHeight" data-delta="0.1" aria-label="增大行高">${ICONS.plus}</button>
                         </div>
                     </div>
                     <div class="sf-slider-item">
@@ -266,20 +425,20 @@
                 <div class="sf-sec-title">本地高清背景（<span id="sf-bg-cnt">0</span> / ${MAX_BG}）</div>
                 <div class="sf-bg-grid" id="sf-bg-grid"></div>
                 <input type="file" name="bgFile" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
-                <p class="sf-note" id="sf-bg-status">点击已导入图片即可切换，点右上角 × 删除，点“色彩”里的预设纸色可切回纯色。</p>
+                <p class="sf-note" id="sf-bg-status">点击已导入图片即可切换并同步界面配色，点右上角图标删除，点“色彩”里的预设纸色可切回纯色。</p>
             </div>
             <div class="sf-pane" data-pane="pref">
                 <label class="sf-switch-row">
                     <span>隐藏悬浮球</span>
-                    <input type="checkbox" class="sf-switch" name="hideFloat">
+                    <input type="checkbox" name="hideFloat">
                 </label>
-                <p class="sf-note">隐藏悬浮球后，仍可点顶栏「扩展」面板、底栏魔棒菜单中的「墨卷阅读设置」或阅读页右上角「···」打开控制台。</p>
-                <p class="sf-note">操作提示：点页面顶部边缘唤出顶栏，点底部边缘唤出输入框与章节进度条，点右上角「···」查看本楼层思维链与统计信息。</p>
+                <p class="sf-note">隐藏悬浮球后，仍可点顶栏「扩展」面板、底栏魔棒菜单中的「墨卷阅读设置」或阅读页右上角图标打开控制台。</p>
+                <p class="sf-note">操作提示：点页面顶部边缘唤出顶栏，点底部边缘唤出输入框与章节进度条，点右上角图标查看本楼层思维链与统计信息。</p>
             </div>
         `;
         document.body.appendChild(setDlg);
 
-        /* ---- 右上角 ··· 消息信息与思维链抽屉 ---- */
+        /* ---- 右上角消息信息与思维链抽屉 ---- */
         const infoDlg = document.createElement('dialog');
         infoDlg.id = 'sf-info';
         infoDlg.className = 'sf-sheet';
@@ -287,7 +446,7 @@
             <div class="sf-handle"></div>
             <div class="sf-sheet-head">
                 <h2>消息信息与思维链</h2>
-                <button type="button" class="sf-x-btn" data-close aria-label="关闭">×</button>
+                <button type="button" class="sf-x-btn" data-close aria-label="关闭">${ICONS.close}</button>
             </div>
             <dl class="sf-meta-grid">
                 <div class="sf-meta-card"><dt>耗时</dt><dd data-timer>暂无</dd></div>
@@ -297,10 +456,10 @@
             <div class="sf-reasoning-head"><span>思维链</span><small data-state></small></div>
             <div class="sf-reasoning-box" tabindex="0"></div>
             <div class="sf-info-btns">
-                <button type="button" data-sw="left">◀ 上一版本</button>
-                <button type="button" data-sw="right">下一版本 / 换一条 ▶</button>
-                <button type="button" data-open-dir>📑 章节目录</button>
-                <button type="button" data-open-set>⚙ 阅读控制台</button>
+                <button type="button" data-sw="left">${ICONS.prev}<span>上一版本</span></button>
+                <button type="button" data-sw="right"><span>下一版本 / 换一条</span>${ICONS.next}</button>
+                <button type="button" data-open-dir>${ICONS.toc}<span>章节目录</span></button>
+                <button type="button" data-open-set>${ICONS.sliders}<span>阅读控制台</span></button>
             </div>
         `;
         document.body.appendChild(infoDlg);
@@ -312,8 +471,8 @@
         dirDlg.innerHTML = `
             <div class="sf-handle"></div>
             <div class="sf-sheet-head">
-                <h2>章节目录 <small data-dir-total style="font-size:12.5px;font-weight:400;color:#94a3b8;margin-left:6px;"></small></h2>
-                <button type="button" class="sf-x-btn" data-close aria-label="关闭">×</button>
+                <h2>章节目录<small data-dir-total></small></h2>
+                <button type="button" class="sf-x-btn" data-close aria-label="关闭">${ICONS.close}</button>
             </div>
             <button type="button" class="sf-ghost-btn" data-load-earlier>加载更早的消息</button>
             <div class="sf-dir-list"></div>
@@ -329,15 +488,14 @@
             });
         });
 
-        /* ---- 顶底栏与键盘锁高（零全屏切换，零闪退） ---- */
-        const hasOpenDrawer = () => !!document.querySelector('#top-settings-holder .drawer-content.openDrawer, #rightNavHolder .drawer-content.openDrawer');
+        /* ---- 顶底栏与软键盘锁高 ---- */
+        const openDrawerList = () => [...document.querySelectorAll('#top-bar .drawer-content.openDrawer, #top-settings-holder .drawer-content.openDrawer, #rightNavHolder .drawer-content.openDrawer')];
+        const hasOpenDrawer = () => openDrawerList().length > 0;
         const isTopOpen = () => document.body.classList.contains('sf-top-open');
         const isBotOpen = () => document.body.classList.contains('sf-bot-open');
 
         function lockSheldHeight(lock) {
             clearTimeout(unlockTimer);
-            const sheld = document.getElementById('sheld');
-            if (!sheld) return;
             if (lock) {
                 const h = lockedSheldH || sheld.clientHeight || window.innerHeight;
                 if (h > 200) {
@@ -403,8 +561,20 @@
 
         function closeBars() {
             lastBarCloseTime = Date.now();
-            if (!hasOpenDrawer()) setTopBar(false);
+            const openDrawers = openDrawerList();
+            if (openDrawers.length) {
+                openDrawers.forEach(dc => dc.parentElement?.querySelector('.drawer-toggle')?.click());
+            }
+            setTopBar(false);
             setBotBar(false);
+        }
+
+        // 若通过快捷键或外部入口展开了酒馆顶栏下拉面板，自动显现顶栏以保证面板正常展开
+        const topHolder = document.getElementById('top-settings-holder');
+        if (topHolder) {
+            new MutationObserver(() => {
+                if (enabled && hasOpenDrawer() && !isTopOpen()) setTopBar(true);
+            }).observe(topHolder, { attributes: true, subtree: true, attributeFilter: ['class'] });
         }
 
         function updateVP() {
@@ -414,8 +584,6 @@
             const ih = window.innerHeight || document.documentElement.clientHeight || 0;
             const kbOpen = !!(vv && ih - vv.height > 100);
             document.body.classList.toggle('sf-kb-open', kbOpen);
-            document.documentElement.style.setProperty('--sf-vh', kbOpen ? Math.round(vv.height) + 'px' : '100dvh');
-            document.documentElement.style.setProperty('--sf-vtop', kbOpen ? Math.max(0, Math.round(vv.offsetTop || 0)) + 'px' : '0px');
             syncBottomDockPos();
 
             if (wasKbOpen && !kbOpen) {
@@ -434,14 +602,46 @@
         }
         const schedVP = () => { if (!vpRaf && enabled) vpRaf = requestAnimationFrame(updateVP); };
 
-        /* ---- 原地分栏与整页翻页引擎（精确整数列宽 + transform 快照，彻底杜绝翻页闪跳第一页） ---- */
-        const getViewport = (mes = active) => mes?.querySelector('.sf-viewport') || null;
+        /* ---- 零节点搬移原地分栏 + 邻章预渲染 + 实况目标层翻页引擎 ---- */
+        const getViewport = (mes = active) => mes?.querySelector('.mes_block') || null;
         const getMesText = (mes = active) => mes?.querySelector('.mes_text') || null;
 
+        let activeResizeObs = null;
+        function watchActiveSize() {
+            activeResizeObs?.disconnect();
+            if (!enabled || !active || typeof ResizeObserver === 'undefined') return;
+            const text = getMesText(active);
+            if (!text) return;
+            activeResizeObs = new ResizeObserver(() => {
+                if (enabled && !turning) schedule();
+            });
+            activeResizeObs.observe(text);
+            text.querySelectorAll('iframe').forEach(ifr => activeResizeObs.observe(ifr));
+        }
+
         function getExactColWidth(mes = active) {
-            const block = mes?.querySelector('.mes_block');
-            const rawW = block ? block.getBoundingClientRect().width : 0;
+            const rawW = mes ? mes.getBoundingClientRect().width : 0;
             return rawW > 40 ? Math.floor(rawW) : 0;
+        }
+
+        function applyColumnsTo(mes) {
+            const v = getViewport(mes);
+            const text = getMesText(mes);
+            const colW = getExactColWidth(mes);
+            if (v && text && colW > 0) {
+                v.style.setProperty('--sf-vp-w', `${colW}px`);
+                text.style.setProperty('--sf-col-w', `${colW}px`);
+                const vpH = v.clientHeight || 0;
+                if (vpH > 120) {
+                    for (const el of text.querySelectorAll('div, section, article, blockquote')) {
+                        if (el.classList.contains('sf-flow-wrap')) continue;
+                        if (el.scrollHeight > vpH * 0.96 && window.getComputedStyle(el).display === 'block') {
+                            el.classList.add('sf-flow-wrap');
+                        }
+                    }
+                }
+            }
+            return colW;
         }
 
         function totalPagesOf(mes = active) {
@@ -454,11 +654,33 @@
         function totalChaptersCount(list = messages()) {
             const ctxLen = window.SillyTavern?.getContext?.()?.chat?.length || 0;
             const maxFloor = list.reduce((mx, el) => Math.max(mx, (Number(el.getAttribute('mesid')) || 0) + 1), 0);
-            return Math.max(list.length, ctxLen, maxFloor);
+            return Math.max(1, list.length, ctxLen, maxFloor);
         }
 
-        function formatChapLabel(mes, list = messages()) {
-            return mes ? `第 ${mes.getAttribute('mesid')} 章 / 共 ${totalChaptersCount(list)} 章` : '暂无章节';
+        function formatDockProgress(mes, curPage = 0, list = messages()) {
+            if (!mes) return '第0/0章，第0/0页';
+            const totalChap = totalChaptersCount(list);
+            const chapNum = Math.min(totalChap, (Number(mes.getAttribute('mesid')) || 0) + 1);
+            const tp = totalPagesOf(mes);
+            const p = Math.max(1, Math.min(tp, curPage + 1));
+            return `第${chapNum}/${totalChap}章，第${p}/${tp}页`;
+        }
+
+        function syncPreloadNeighbors(list = messages()) {
+            const idx = list.indexOf(active);
+            const prev = idx > 0 ? list[idx - 1] : null;
+            const next = idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null;
+            for (const m of list) {
+                const shouldPreload = m === prev || m === next;
+                if (shouldPreload) {
+                    if (!m.classList.contains('sf-preload')) {
+                        m.classList.add('sf-preload');
+                        applyColumnsTo(m);
+                    }
+                } else if (m.classList.contains('sf-preload')) {
+                    m.classList.remove('sf-preload');
+                }
+            }
         }
 
         function updateHeaderFooter() {
@@ -486,43 +708,39 @@
             prog.max = String(Math.max(0, list.length - 1));
             prog.disabled = list.length < 2;
             if (!seeking && idx >= 0) prog.value = String(idx);
-            if (!seeking) chapTxt.textContent = `${formatChapLabel(active, list)} · ${page + 1}/${tp}页`;
+            if (!seeking) chapTxt.textContent = formatDockProgress(active, page, list);
         }
 
-        function wrapMessage(mes) {
-            const text = getMesText(mes);
-            if (!text) return;
-            if (!text.parentElement.classList.contains('sf-viewport')) {
-                const vp = document.createElement('div');
-                vp.className = 'sf-viewport';
-                text.before(vp);
-                vp.appendChild(text);
-            }
-            for (const el of text.querySelectorAll('div, section, article, blockquote, pre')) {
-                if (el.classList.contains('sf-flow-break')) continue;
-                if (el.offsetHeight > 140 || el.querySelector('p')) el.classList.add('sf-flow-break');
-            }
-        }
-
-        function unwrapAll() {
-            chat.querySelectorAll('.sf-active').forEach(el => el.classList.remove('sf-active'));
-            chat.querySelectorAll('.sf-flow-break').forEach(el => el.classList.remove('sf-flow-break'));
-            chat.querySelectorAll('.sf-viewport').forEach(vp => vp.replaceWith(...vp.childNodes));
+        function clearReadingMarks() {
+            activeResizeObs?.disconnect();
+            activeResizeObs = null;
+            chat.querySelectorAll('.sf-flow-wrap').forEach(el => el.classList.remove('sf-flow-wrap'));
+            chat.querySelectorAll('.mes').forEach(el => {
+                el.classList.remove('sf-active', 'sf-preload');
+                const v = getViewport(el);
+                const t = getMesText(el);
+                if (v) {
+                    v.style.removeProperty('--sf-vp-w');
+                    v.scrollLeft = 0;
+                }
+                if (t) t.style.removeProperty('--sf-col-w');
+            });
         }
 
         function layout() {
             if (!enabled) return;
-            const v = getViewport();
-            const text = getMesText();
-            const colW = getExactColWidth();
-            if (v && text && colW > 0) {
-                v.style.setProperty('--sf-vp-w', `${colW}px`);
-                text.style.setProperty('--sf-col-w', `${colW}px`);
-                const tp = totalPagesOf();
-                page = Math.max(0, Math.min(page, tp - 1));
-                v.scrollLeft = page * (colW + 40);
-            }
             const list = messages();
+            if (active) {
+                const colW = applyColumnsTo(active);
+                const v = getViewport(active);
+                if (v && colW > 0) {
+                    const tp = totalPagesOf(active);
+                    page = Math.max(0, Math.min(page, tp - 1));
+                    v.scrollLeft = page * (colW + 40);
+                }
+            }
+            syncPreloadNeighbors(list);
+            for (const m of chat.querySelectorAll('.mes.sf-preload')) applyColumnsTo(m);
             const i = list.indexOf(active);
             if (i >= 0) activeIndex = i;
             updateHeaderFooter();
@@ -530,18 +748,33 @@
         }
 
         function selectMessage(el, goLast = false) {
-            if (active && active !== el) active.classList.remove('sf-active');
+            if (active && active !== el) {
+                active.classList.remove('sf-active');
+                const oldV = getViewport(active);
+                if (oldV) oldV.scrollLeft = 0;
+            }
             active = el;
             page = 0;
             if (active) {
-                wrapMessage(active);
+                active.classList.remove('sf-preload');
                 active.classList.add('sf-active');
+                layout();
                 if (goLast) {
-                    layout();
                     page = Math.max(0, totalPagesOf(active) - 1);
+                    layout();
                 }
+                watchActiveSize();
+                // 通知依赖滚动事件的前端脚本或懒加载器触发邻章渲染
+                try { chat.dispatchEvent(new Event('scroll', { bubbles: false })); } catch {}
+            } else {
+                layout();
             }
-            layout();
+        }
+
+        function resetChatTransform() {
+            chat.style.removeProperty('transform');
+            chat.style.removeProperty('box-shadow');
+            chat.style.removeProperty('z-index');
         }
 
         function cancelTurn() {
@@ -550,14 +783,81 @@
             turning = null;
             cur.cancel?.();
             cur.layer?.remove();
+            resetChatTransform();
             cur.rollback?.();
         }
 
-        function stripIdsAndHandlers(el) {
-            for (const n of [el, ...el.querySelectorAll('*')]) {
-                n.removeAttribute('id');
-                for (const a of [...n.attributes]) if (a.name.startsWith('on')) n.removeAttribute(a.name);
+        function sanitizeCloneTree(root, stripAllIds = false) {
+            root.querySelectorAll('script').forEach(s => s.remove());
+            for (const n of [root, ...root.querySelectorAll('*')]) {
+                if (stripAllIds) {
+                    n.removeAttribute('id');
+                } else {
+                    const id = n.getAttribute('id');
+                    if (id && (id.startsWith('sf-') || id === 'show_more_messages')) n.removeAttribute('id');
+                }
+                for (const a of [...n.attributes]) {
+                    if (a.name.startsWith('on')) n.removeAttribute(a.name);
+                }
             }
+        }
+
+        function buildMediaSnapshot(origEl) {
+            const r = origEl.getBoundingClientRect();
+            const cs = window.getComputedStyle(origEl);
+            const holder = document.createElement('div');
+            holder.className = 'sf-media-snap';
+            holder.style.display = cs.display === 'inline' ? 'inline-block' : cs.display;
+            holder.style.width = `${Math.max(0, r.width)}px`;
+            holder.style.height = `${Math.max(0, r.height)}px`;
+            holder.style.margin = cs.margin;
+            holder.style.borderRadius = cs.borderRadius;
+            holder.style.border = cs.border;
+            holder.style.verticalAlign = cs.verticalAlign;
+            holder.style.overflow = 'hidden';
+            holder.style.boxSizing = 'border-box';
+
+            if (origEl.tagName === 'IFRAME') {
+                try {
+                    const doc = origEl.contentDocument;
+                    if (doc && doc.body) {
+                        const sr = holder.attachShadow({ mode: 'open' });
+                        const docCs = doc.defaultView?.getComputedStyle(doc.documentElement);
+                        const bodyCs = doc.defaultView?.getComputedStyle(doc.body);
+                        const baseStyle = document.createElement('style');
+                        baseStyle.textContent = `:host{display:block;contain:strict;background:${bodyCs?.backgroundColor || docCs?.backgroundColor || 'transparent'};color:${bodyCs?.color || 'inherit'};font:${bodyCs?.font || 'inherit'};}`;
+                        sr.appendChild(baseStyle);
+
+                        doc.querySelectorAll('style, link[rel="stylesheet"]').forEach(st => {
+                            sr.appendChild(st.cloneNode(true));
+                        });
+
+                        const wrap = document.createElement('div');
+                        const sx = doc.documentElement.scrollLeft || doc.body.scrollLeft || 0;
+                        const sy = doc.documentElement.scrollTop || doc.body.scrollTop || 0;
+                        wrap.style.cssText = `width:100%;min-height:100%;margin:${bodyCs?.margin || '0'};padding:${bodyCs?.padding || '0'};box-sizing:border-box;transform:translate3d(${-sx}px,${-sy}px,0);`;
+                        for (const ch of doc.body.childNodes) {
+                            if (ch.nodeName === 'SCRIPT' || ch.nodeName === 'STYLE') continue;
+                            wrap.appendChild(ch.cloneNode(true));
+                        }
+                        wrap.querySelectorAll('script, iframe').forEach(el => el.remove());
+                        for (const n of wrap.querySelectorAll('*')) {
+                            for (const a of [...n.attributes]) if (a.name.startsWith('on')) n.removeAttribute(a.name);
+                        }
+                        sr.appendChild(wrap);
+                    }
+                } catch {}
+            } else if (origEl.tagName === 'CANVAS') {
+                try {
+                    const cv = document.createElement('canvas');
+                    cv.width = origEl.width || Math.max(1, Math.round(r.width));
+                    cv.height = origEl.height || Math.max(1, Math.round(r.height));
+                    cv.style.cssText = 'width:100%;height:100%;display:block;';
+                    cv.getContext('2d')?.drawImage(origEl, 0, 0);
+                    holder.appendChild(cv);
+                } catch {}
+            }
+            return holder;
         }
 
         function snapshot() {
@@ -571,7 +871,6 @@
 
             const layer = document.createElement('div');
             layer.className = 'sf-turn-layer';
-            Object.assign(layer.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
             const leaf = document.createElement('div');
             leaf.className = 'sf-paper-leaf';
             const cloneChat = document.createElement('div');
@@ -581,15 +880,21 @@
             hClone.className = 'sf-header-clone';
             hClone.querySelector('#sf-heading')?.classList.add('sf-heading-clone');
             hClone.querySelector('#sf-info-btn')?.classList.add('sf-info-btn-clone');
-            stripIdsAndHandlers(hClone);
+            sanitizeCloneTree(hClone, true);
 
+            const liveMedia = [...active.querySelectorAll('iframe, canvas, video, object, embed')];
             const mClone = active.cloneNode(true);
-            mClone.querySelectorAll('script, iframe, video, audio, object, embed').forEach(n => n.remove());
-            stripIdsAndHandlers(mClone);
+            const cloneMedia = [...mClone.querySelectorAll('iframe, canvas, video, object, embed')];
+            cloneMedia.forEach((cNode, idx) => {
+                const orig = liveMedia[idx];
+                if (orig) cNode.replaceWith(buildMediaSnapshot(orig));
+                else cNode.remove();
+            });
+            // 保留正文内部正则与前端卡片的 id，使内联 <style>#id 样式在翻页期间完全生效不闪烁
+            sanitizeCloneTree(mClone, false);
 
-            // 用 transform 偏移替代 scrollLeft，节点移动到遮罩层时绝不会重置回第 1 页
-            const cVp = mClone.querySelector('.sf-viewport');
-            const cText = mClone.querySelector('.sf-viewport .mes_text');
+            const cVp = mClone.querySelector('.mes_block');
+            const cText = mClone.querySelector('.mes_block > .mes_text');
             if (cVp) cVp.scrollLeft = 0;
             if (cText && offsetPx > 0) {
                 cText.style.setProperty('transform', `translate3d(${-Math.round(offsetPx)}px, 0, 0)`, 'important');
@@ -597,12 +902,12 @@
 
             const fClone = footer.cloneNode(true);
             fClone.className = 'sf-footer-clone';
-            stripIdsAndHandlers(fClone);
+            sanitizeCloneTree(fClone, true);
 
             cloneChat.append(hClone, mClone, fClone);
             leaf.append(cloneChat);
             layer.append(leaf);
-            document.body.appendChild(layer);
+            sheld.appendChild(layer);
             return { layer, leaf };
         }
 
@@ -624,76 +929,84 @@
             const noAnim = mode === 'none';
             const before = !noAnim ? snapshot() : null;
 
+            // 真实 #chat 直接切换到目标页作为底层/入场实况层，动画结束零节点切换、零重绘闪烁
             if (sameCh) { page += dir; layout(); }
             else { const t = list[curIdx + dir]; if (t) selectMessage(t, dir < 0); }
 
             if (noAnim || !before) { before?.layer.remove(); return true; }
 
-            let paint, snap = before;
-            if (mode !== 'curl') {
-                const after = snapshot();
-                if (!after) { before.layer.remove(); return true; }
-                const vertical = mode === 'vertical';
-                const dist = vertical ? after.layer.clientHeight : after.layer.clientWidth;
-                const mv = a => vertical ? `translate3d(0,${a.toFixed(2)}px,0)` : `translate3d(${a.toFixed(2)}px,0,0)`;
-                if (mode === 'cover') {
-                    if (dir > 0) {
-                        after.layer.replaceChildren(after.leaf, before.leaf);
-                        before.leaf.classList.add('sf-cover-leaf');
-                        paint = e => { before.leaf.style.transform = mv(-Math.max(0, Math.min(1, e)) * dist); };
-                    } else {
-                        after.layer.replaceChildren(before.leaf, after.leaf);
-                        after.leaf.classList.add('sf-cover-leaf');
-                        paint = e => { after.leaf.style.transform = mv((Math.max(0, Math.min(1, e)) - 1) * dist); };
-                    }
-                } else {
-                    after.layer.replaceChildren(before.leaf, after.leaf);
-                    paint = e => {
-                        const c = Math.max(0, Math.min(1, e));
-                        before.leaf.style.transform = mv(-dir * c * dist);
-                        after.leaf.style.transform = mv(dir * (1 - c) * dist);
-                    };
-                }
-                before.layer.remove();
-                snap = after;
-            } else {
-                if (dir < 0) {
-                    const after = snapshot();
-                    if (after) { after.layer.prepend(before.leaf); before.layer.remove(); snap = after; }
-                }
-                const w = snap.layer.getBoundingClientRect().width;
+            let paint;
+            const w = before.layer.clientWidth || chat.clientWidth || window.innerWidth;
+            const h = before.layer.clientHeight || chat.clientHeight || window.innerHeight;
+
+            if (mode === 'curl') {
                 const mask = document.createElement('div');
                 mask.className = 'sf-curl-mask';
-                snap.leaf.before(mask);
-                mask.append(snap.leaf);
+                before.leaf.before(mask);
+                mask.append(before.leaf);
 
                 const fold = document.createElement('div');
                 fold.className = 'sf-curl-fold';
                 fold.innerHTML = '<div class="sf-curl-back-shadow"></div><div class="sf-curl-flap"></div><div class="sf-curl-shadow"></div>';
-                snap.layer.append(fold);
+                before.layer.append(fold);
                 const [backShadow, flap, castShadow] = fold.children;
                 const maxFlap = Math.min(180, w * 0.34);
 
                 paint = eased => {
                     const c = Math.max(0, Math.min(1, eased));
                     const x = w * (dir > 0 ? 1 - c : c);
-                    const shift = x - w;
+                    const shift = dir > 0 ? x - w : x;
                     mask.style.transform = `translate3d(${shift.toFixed(2)}px,0,0)`;
-                    snap.leaf.style.transform = `translate3d(${(-shift).toFixed(2)}px,0,0)`;
+                    before.leaf.style.transform = `translate3d(${(-shift).toFixed(2)}px,0,0)`;
                     const arch = Math.sin(Math.PI * c);
                     fold.style.opacity = c <= 0.002 || c >= 0.998 ? '0' : '1';
                     fold.style.transform = `translate3d(${x.toFixed(2)}px,0,0)`;
-                    const flapW = Math.max(2, Math.min(w - x, maxFlap * Math.pow(arch, 0.75)));
+                    const flapW = Math.max(2, Math.min(x, w - x, maxFlap * Math.pow(arch, 0.75)));
                     flap.style.transform = `scaleX(${(flapW / 100).toFixed(4)})`;
                     backShadow.style.transform = `translate3d(${(-flapW).toFixed(2)}px,0,0)`;
                     const shade = Math.min(1, arch * 1.35).toFixed(3);
                     backShadow.style.opacity = shade;
                     castShadow.style.opacity = shade;
                 };
+            } else {
+                const vertical = mode === 'vertical';
+                const dist = vertical ? h : w;
+                const mv = a => vertical ? `translate3d(0,${a.toFixed(2)}px,0)` : `translate3d(${a.toFixed(2)}px,0,0)`;
+
+                if (mode === 'cover') {
+                    if (dir > 0) {
+                        before.leaf.classList.add('sf-cover-leaf');
+                        paint = e => {
+                            const c = Math.max(0, Math.min(1, e));
+                            before.leaf.style.transform = mv(-c * dist);
+                        };
+                    } else {
+                        before.layer.classList.add('is-under');
+                        chat.style.setProperty('z-index', '5', 'important');
+                        chat.style.setProperty('box-shadow', '6px 0 24px rgba(0, 0, 0, 0.16)', 'important');
+                        paint = e => {
+                            const c = Math.max(0, Math.min(1, e));
+                            chat.style.setProperty('transform', mv((c - 1) * dist), 'important');
+                        };
+                    }
+                } else {
+                    before.layer.classList.add('is-under');
+                    chat.style.setProperty('z-index', '5', 'important');
+                    paint = e => {
+                        const c = Math.max(0, Math.min(1, e));
+                        before.leaf.style.transform = mv(-dir * c * dist);
+                        chat.style.setProperty('transform', mv(dir * (1 - c) * dist), 'important');
+                    };
+                }
             }
 
             let rafId = 0;
-            const cur = { layer: snap.layer, cancel: () => cancelAnimationFrame(rafId) };
+            const cleanup = () => {
+                resetChatTransform();
+                before.layer.remove();
+                if (turning === cur) turning = null;
+            };
+            const cur = { layer: before.layer, cancel: () => cancelAnimationFrame(rafId) };
             turning = cur;
             const started = performance.now();
             const dur = mode === 'curl' ? 300 : 250;
@@ -702,12 +1015,16 @@
                 const t = Math.min(1, (now - started) / dur);
                 paint(1 - Math.pow(1 - t, 3.2));
                 if (t < 1) rafId = requestAnimationFrame(render);
-                else { cur.layer.remove(); if (turning === cur) turning = null; }
+                else cleanup();
             }
 
             if (interactive) {
                 cur.rollback = () => {
-                    if (original.active?.isConnected) { selectMessage(original.active, false); page = original.page; layout(); }
+                    if (original.active?.isConnected) {
+                        selectMessage(original.active, false);
+                        page = original.page;
+                        layout();
+                    }
                 };
                 cur.dragTo = paint;
                 cur.finish = (from, commit) => {
@@ -721,8 +1038,7 @@
                         else {
                             if (!commit) cur.rollback?.();
                             cur.rollback = null;
-                            cur.layer.remove();
-                            if (turning === cur) turning = null;
+                            cleanup();
                         }
                     };
                     rafId = requestAnimationFrame(step);
@@ -745,9 +1061,10 @@
                 cancelTurn();
                 selectMessage(list[Math.min(activeIndex, list.length - 1)] || list[list.length - 1]);
             } else {
-                wrapMessage(active);
+                active.classList.remove('sf-preload');
                 active.classList.add('sf-active');
                 layout();
+                watchActiveSize();
             }
         }
         const schedule = () => { if (enabled && !frame) frame = requestAnimationFrame(sync); };
@@ -774,7 +1091,8 @@
                 document.getElementById('form_sheld')?.style.removeProperty('bottom');
                 header.remove();
                 footer.remove();
-                unwrapAll();
+                resetChatTransform();
+                clearReadingMarks();
                 syncStatusBarColor(false);
             }
             syncSettingsUI();
@@ -783,19 +1101,36 @@
 
         /* ---- 外观与设置控制 ---- */
         function applyAppearance() {
-            const s = document.body.style;
-            s.setProperty('--sf-paper', settings.paper);
-            s.setProperty('--sf-ink', settings.ink);
-            s.setProperty('--sf-font-size', settings.fontSize + 'px');
-            s.setProperty('--sf-line-height', String(settings.lineHeight));
-            s.setProperty('--sf-para-gap', settings.paraGap + 'em');
-            s.setProperty('--sf-side-space', settings.sideSpace + 'px');
-            s.setProperty('--sf-top-space', settings.topSpace + 'px');
-            s.setProperty('--sf-bottom-space', settings.bottomSpace + 'px');
-
+            const rootStyle = document.documentElement.style;
+            const bodyStyle = document.body.style;
             const selBg = backgrounds.find(b => b.id === settings.backgroundId);
-            if (selBg && settings.backgroundEnabled) s.setProperty('--sf-bg-img', `url("${selBg.url}")`);
-            else s.removeProperty('--sf-bg-img');
+            const useImg = !!(selBg && settings.backgroundEnabled);
+            currentBaseBg = useImg ? (selBg.avgColor || settings.paper) : settings.paper;
+
+            const pal = derivePalette(currentBaseBg, settings.ink);
+            rootStyle.setProperty('--sf-paper', settings.paper);
+            rootStyle.setProperty('--sf-ink', settings.ink);
+            rootStyle.setProperty('--sf-ui-bg', pal.uiBg);
+            rootStyle.setProperty('--sf-ui-fg', pal.uiFg);
+            rootStyle.setProperty('--sf-ui-muted', pal.uiMuted);
+            rootStyle.setProperty('--sf-ui-card', pal.uiCard);
+            rootStyle.setProperty('--sf-accent', pal.accent);
+            rootStyle.setProperty('--sf-accent-fg', pal.accentFg);
+            rootStyle.setProperty('--sf-accent-soft', pal.accentSoft);
+            rootStyle.setProperty('--sf-border', pal.border);
+            rootStyle.setProperty('--sf-border-strong', pal.borderStrong);
+
+            bodyStyle.setProperty('--sf-paper', settings.paper);
+            bodyStyle.setProperty('--sf-ink', settings.ink);
+            bodyStyle.setProperty('--sf-font-size', settings.fontSize + 'px');
+            bodyStyle.setProperty('--sf-line-height', String(settings.lineHeight));
+            bodyStyle.setProperty('--sf-para-gap', settings.paraGap + 'em');
+            bodyStyle.setProperty('--sf-side-space', settings.sideSpace + 'px');
+            bodyStyle.setProperty('--sf-top-space', settings.topSpace + 'px');
+            bodyStyle.setProperty('--sf-bottom-space', settings.bottomSpace + 'px');
+
+            if (useImg) bodyStyle.setProperty('--sf-bg-img', `url("${selBg.url}")`);
+            else bodyStyle.removeProperty('--sf-bg-img');
 
             fab.hidden = !!settings.hideFloat;
             if (enabled) syncStatusBarColor(true);
@@ -850,14 +1185,15 @@
                 const del = document.createElement('button');
                 del.type = 'button';
                 del.className = 'sf-bg-del';
-                del.textContent = '×';
+                del.setAttribute('aria-label', '删除背景');
+                del.innerHTML = ICONS.close;
                 del.addEventListener('click', async e => {
                     e.stopPropagation();
                     if (bgBusy) return;
                     bgBusy = true;
                     try {
                         const remain = backgrounds.filter(b => b !== item);
-                        await dbPut('backgrounds', remain.map(({ id, name, blob }) => ({ id, name, blob })));
+                        await dbPut('backgrounds', remain.map(({ id, name, blob, avgColor }) => ({ id, name, blob, avgColor })));
                         URL.revokeObjectURL(item.url);
                         backgrounds = remain;
                         if (settings.backgroundId === item.id) {
@@ -876,7 +1212,7 @@
                 add.type = 'button';
                 add.className = 'sf-bg-add';
                 add.disabled = bgBusy;
-                add.innerHTML = '<span style="font-size:20px;line-height:1;">+</span><span>导入图片</span>';
+                add.innerHTML = `${ICONS.imagePlus}<span>导入图片</span>`;
                 add.addEventListener('click', () => setDlg.querySelector('[name="bgFile"]').click());
                 grid.append(add);
             }
@@ -930,7 +1266,10 @@
 
         ['paper', 'ink'].forEach(k => {
             setDlg.querySelector(`[name="${k}"]`).addEventListener('input', e => {
-                settings[k] = e.target.value; saveSettings(); applyAppearance();
+                settings[k] = e.target.value;
+                if (k === 'paper') settings.backgroundEnabled = false;
+                saveSettings(); applyAppearance();
+                if (k === 'paper') renderBgGrid();
             });
         });
         ['sideSpace', 'topSpace', 'bottomSpace', 'paraGap'].forEach(k => {
@@ -952,7 +1291,7 @@
                 const id = crypto?.randomUUID?.() || String(Date.now());
                 const item = await prepareImage({ id, name: file.name, blob: file });
                 const next = [...backgrounds, item];
-                await dbPut('backgrounds', next.map(({ id: i, name: n, blob: b }) => ({ id: i, name: n, blob: b })));
+                await dbPut('backgrounds', next.map(({ id: i, name: n, blob: b, avgColor: ac }) => ({ id: i, name: n, blob: b, avgColor: ac })));
                 backgrounds = next;
                 settings.backgroundId = item.id;
                 settings.backgroundEnabled = true;
@@ -964,7 +1303,7 @@
             }
         });
 
-        /* ---- 右上角 ··· 消息信息与思维链抽屉 ---- */
+        /* ---- 右上角消息信息与思维链抽屉 ---- */
         function refreshInfo() {
             if (!infoDlg.open || !enabled || !infoMessage?.isConnected) { try { infoDlg.close(); } catch {} return; }
             const mesId = Number(infoMessage.getAttribute('mesid'));
@@ -1038,8 +1377,9 @@
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = 'sf-dir-item';
+                const chapNum = (Number(mes.getAttribute('mesid')) || 0) + 1;
                 const st = document.createElement('strong');
-                st.textContent = `${mes.getAttribute('mesid')} · ${mes.getAttribute('ch_name') || mes.querySelector('.name_text')?.textContent || '消息'}`;
+                st.textContent = `第 ${chapNum} 章 · ${mes.getAttribute('ch_name') || mes.querySelector('.name_text')?.textContent || '消息'}`;
                 const sp = document.createElement('span');
                 sp.textContent = (getMesText(mes)?.textContent || '暂无正文').replace(/\s+/g, ' ').trim().slice(0, 68);
                 btn.append(st, sp);
@@ -1071,10 +1411,10 @@
             setTimeout(() => { loadingEarlier = false; renderDirectory(); schedule(); }, 1000);
         });
 
-        /* ---- 悬浮球拖拽 & 高灵敏点击（不再提前捕获指针，防止手机轻点失灵） ---- */
+        /* ---- 悬浮球拖拽与点击 ---- */
         function positionFab() {
             const vw = window.innerWidth || 375, vh = window.innerHeight || 720;
-            const minX = 8, maxX = Math.max(minX, vw - 56);
+            const minX = 8, maxX = Math.max(minX, vw - 54);
             const minY = 56, maxY = Math.max(minY, vh - 80);
             const x = Number.isFinite(settings.floatX) ? Math.max(0, Math.min(1, settings.floatX)) : 1;
             const y = Number.isFinite(settings.floatY) ? Math.max(0, Math.min(1, settings.floatY)) : 0.56;
@@ -1097,14 +1437,13 @@
                 if (!down || !e.isPrimary) return;
                 e.stopPropagation();
                 const dx = e.clientX - sx, dy = e.clientY - sy;
-                // 提高拖动阈值到 14px，且仅在真正拖动后才捕获指针，彻底解决手机轻点失灵
                 if (!moved && Math.hypot(dx, dy) > 14) {
                     moved = true;
                     try { fab.setPointerCapture(e.pointerId); } catch {}
                 }
                 if (moved) {
                     const vw = window.innerWidth || 375, vh = window.innerHeight || 720;
-                    const minX = 8, maxX = Math.max(minX, vw - 56);
+                    const minX = 8, maxX = Math.max(minX, vw - 54);
                     const minY = 56, maxY = Math.max(minY, vh - 80);
                     const nx = Math.max(minX, Math.min(maxX, ox + dx));
                     const ny = Math.max(minY, Math.min(maxY, oy + dy));
@@ -1142,14 +1481,14 @@
         extBtn.id = 'sf-ext-btn';
         extBtn.type = 'button';
         extBtn.className = 'menu_button';
-        extBtn.innerHTML = '<span class="fa-solid fa-book-open"></span><span>墨卷 · 小说阅读器（打开控制台）</span>';
+        extBtn.innerHTML = `${ICONS.fabBook}<span>墨卷 · 小说阅读器（打开控制台）</span>`;
         extBtn.addEventListener('click', openSettings);
         extBox.appendChild(extBtn);
 
         const wandEntry = document.createElement('div');
         wandEntry.id = 'sf-wand-entry';
         wandEntry.className = 'list-group-item flex-container flexGap5';
-        wandEntry.innerHTML = '<div class="fa-solid fa-book-open extensionsMenuExtensionButton"></div><span>墨卷阅读设置</span>';
+        wandEntry.innerHTML = `<div class="extensionsMenuExtensionButton" style="display:inline-flex;align-items:center;justify-content:center;">${ICONS.fabBook}</div><span>墨卷阅读设置</span>`;
         wandEntry.addEventListener('click', openSettings);
 
         const mountEntries = () => {
@@ -1161,13 +1500,16 @@
         mountEntries();
         new MutationObserver(mountEntries).observe(document.body, { childList: true, subtree: true });
 
-        /* ---- 底部进度坞事件 ---- */
+        /* ---- 底部进度坞事件（仅保留目录按钮与精简章节进度文本） ---- */
         const prog = dock.querySelector('#sf-prog');
         prog.addEventListener('input', () => {
             seeking = true;
             const list = messages();
             const t = list[Number(prog.value)];
-            if (t) dock.querySelector('#sf-dock-chap').textContent = formatChapLabel(t, list);
+            if (t) {
+                applyColumnsTo(t);
+                dock.querySelector('#sf-dock-chap').textContent = formatDockProgress(t, t === active ? page : 0, list);
+            }
         });
         prog.addEventListener('change', () => {
             seeking = false; cancelTurn();
@@ -1175,8 +1517,6 @@
             if (t) selectMessage(t, false);
         });
         dock.querySelector('#sf-dock-dir').addEventListener('click', () => { setBotBar(false); openDirectory(); });
-        dock.querySelector('#sf-dock-top').addEventListener('click', () => setTopBar(true));
-        dock.querySelector('#sf-dock-set').addEventListener('click', () => { setBotBar(false); openSettings(); });
 
         /* ---- 触摸拖拽与点击分区 ---- */
         const INTERACTIVE = 'a,button,input,textarea,select,summary,label,video,audio,iframe,[role="button"],[onclick],[contenteditable="true"]';
@@ -1287,14 +1627,14 @@
             else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); turn(1); }
         });
 
-        /* ---- 监听 DOM 与酒馆事件（绝不乱跳页） ---- */
+        /* ---- 监听 DOM 与酒馆事件 ---- */
         new MutationObserver(() => {
             if (dirDlg.open) {
                 const sig = messages().map(m => m.getAttribute('mesid')).join(',');
                 if (sig !== dirSig) renderDirectory();
                 else updateLoadBtn();
             }
-            if (enabled && !document.body.classList.contains('sf-kb-open')) schedule();
+            if (enabled && !turning && !document.body.classList.contains('sf-kb-open')) schedule();
         }).observe(chat, { childList: true, subtree: true, characterData: true });
 
         window.addEventListener('resize', () => { positionFab(); schedVP(); if (enabled && !isBotOpen() && !lockedSheldH) { cancelTurn(); schedule(); } }, { passive: true });
@@ -1308,7 +1648,7 @@
                 if (infoDlg.open) infoDlg.close();
                 if (dirDlg.open) dirDlg.close();
                 cancelTurn();
-                active?.classList.remove('sf-active');
+                clearReadingMarks();
                 active = null; page = 0;
                 activeIndex = Math.max(0, messages().length - 1);
                 if (enabled) schedule();
