@@ -1632,6 +1632,9 @@
         }
 
         function clearReadingMarks() {
+            invalidateSnapshot();
+            snapshotContentObserver.disconnect();
+            snapshotSource = null;
             clearTimeout(preloadTimer);
             activeResizeObs?.disconnect();
             flowChecked = new WeakSet();
@@ -1778,6 +1781,93 @@
             return holder;
         }
 
+        let snapshotSerial = 0;
+        // Keep only the current message's detached template, never a copy of
+        // the entire chat. Media remains live-sampled for each turn.
+        let messageSnapshotCache = null;
+        const invalidateSnapshot = () => { messageSnapshotCache = null; };
+        const snapshotContentObserver = new MutationObserver(invalidateSnapshot);
+        let snapshotSource = null;
+        const snapshotThemeObserver = new MutationObserver(invalidateSnapshot);
+        snapshotThemeObserver.observe(document.head, { subtree: true, childList: true, characterData: true, attributes: true });
+        for (const el of [document.documentElement, document.body, sheld]) {
+            snapshotThemeObserver.observe(el, { attributes: true, attributeFilter: ['class', 'style'] });
+        }
+        // #chat's inline transform/shadow/z-index change on every animation;
+        // those are motion, not changes to the message's resolved appearance.
+        snapshotThemeObserver.observe(chat, { attributes: true, attributeFilter: ['class'] });
+        window.addEventListener('resize', invalidateSnapshot, { passive: true });
+        document.fonts?.addEventListener('loadingdone', invalidateSnapshot);
+        chat.addEventListener('load', invalidateSnapshot, true);
+        chat.addEventListener('error', invalidateSnapshot, true);
+        chat.addEventListener('input', invalidateSnapshot, true);
+        chat.addEventListener('change', invalidateSnapshot, true);
+        document.head.addEventListener('load', invalidateSnapshot, true);
+
+        function messageSnapshot(source, scope, rules) {
+            if (snapshotSource !== source) {
+                snapshotContentObserver.disconnect();
+                snapshotSource = source;
+                snapshotContentObserver.observe(source, { subtree: true, childList: true, characterData: true, attributes: true });
+                invalidateSnapshot();
+            }
+            // Drain queued records as a theme/content edit can occur in the
+            // same task as the gesture, before MutationObserver's callback.
+            if (snapshotContentObserver.takeRecords().length || snapshotThemeObserver.takeRecords().length) invalidateSnapshot();
+            const viewport = getViewport(source);
+            const chatAppearance = [...chat.style]
+                .filter(property => !['transform', 'box-shadow', 'z-index'].includes(property))
+                .map(property => `${property}:${chat.style.getPropertyValue(property)}:${chat.style.getPropertyPriority(property)}`).join(';');
+            const key = `${source.clientWidth}:${source.clientHeight}:${viewport?.clientWidth}:${viewport?.clientHeight}:${window.innerWidth}:${window.innerHeight}:${chatAppearance}`;
+            const hoveredNodes = source.querySelectorAll(':hover');
+            const hovered = hoveredNodes[hoveredNodes.length - 1] || null;
+            const focused = source.contains(document.activeElement) ? document.activeElement : null;
+            const dynamic = source.getAnimations?.({ subtree: true }).some(a => a.playState === 'running');
+            let cached = messageSnapshotCache;
+            if (!cached || cached.key !== key || cached.hovered !== hovered || cached.focused !== focused || dynamic) {
+                const template = source.cloneNode(true);
+                const styles = [];
+                freezeSnapshotTree(source, template, `${scope}-message`, styles);
+                template.style.setProperty('margin', '0 auto', 'important');
+                template.querySelectorAll('style, link[rel="stylesheet"]').forEach(node => node.remove());
+                sanitizeCloneTree(template, true);
+                cached = { template, styles, key, hovered, focused };
+                messageSnapshotCache = dynamic ? null : cached;
+            }
+            rules.push(...cached.styles);
+            return cached.template.cloneNode(true);
+        }
+
+        // A clone leaves #chat and loses ancestor/ID-scoped theme rules. Freeze
+        // the resolved presentation before changing the live page, including
+        // generated decorations; do not copy only a small typography whitelist.
+        function freezeSnapshotTree(source, clone, scope, rules) {
+            const originals = [source, ...source.querySelectorAll('*')];
+            const copies = [clone, ...clone.querySelectorAll('*')];
+            originals.forEach((original, index) => {
+                const copy = copies[index];
+                if (!copy || !copy.style || /^(SCRIPT|STYLE|LINK)$/.test(original.tagName)) return;
+                const computed = getComputedStyle(original);
+                for (const property of computed) {
+                    copy.style.setProperty(property, computed.getPropertyValue(property), 'important');
+                }
+                copy.style.setProperty('animation', 'none', 'important');
+                copy.style.setProperty('transition', 'none', 'important');
+                const key = `${scope}-${index}`;
+                copy.setAttribute('data-sf-snapshot', key);
+                for (const pseudo of ['::before', '::after', '::marker']) {
+                    if (pseudo === '::marker' && computed.display !== 'list-item') continue;
+                    const style = getComputedStyle(original, pseudo);
+                    if (pseudo !== '::marker' && ['none', 'normal', ''].includes(style.content)) continue;
+                    const declarations = document.createElement('span').style;
+                    for (const property of style) declarations.setProperty(property, style.getPropertyValue(property), 'important');
+                    declarations.setProperty('animation', 'none', 'important');
+                    declarations.setProperty('transition', 'none', 'important');
+                    rules.push(`[data-sf-snapshot="${key}"]${pseudo}{${declarations.cssText}}`);
+                }
+            });
+        }
+
         function snapshot() {
             const srcVp = getViewport();
             if (!srcVp || !active) return null;
@@ -1793,23 +1883,29 @@
             leaf.className = 'sf-paper-leaf';
             const cloneChat = document.createElement('div');
             cloneChat.className = 'sf-chat-clone';
+            const scope = `sf${++snapshotSerial}`;
+            const frozenRules = [];
 
             const hClone = header.cloneNode(true);
             hClone.className = 'sf-header-clone';
             hClone.querySelector('#sf-heading')?.classList.add('sf-heading-clone');
             hClone.querySelector('#sf-info-btn')?.classList.add('sf-info-btn-clone');
+            freezeSnapshotTree(header, hClone, `${scope}-header`, frozenRules);
+            hClone.style.setProperty('margin', '0 auto', 'important');
             sanitizeCloneTree(hClone, true);
 
             const liveMedia = [...active.querySelectorAll('iframe, canvas, video, object, embed')];
-            const mClone = active.cloneNode(true);
+            const mClone = messageSnapshot(active, scope, frozenRules);
             const cloneMedia = [...mClone.querySelectorAll('iframe, canvas, video, object, embed')];
             cloneMedia.forEach((cNode, idx) => {
                 const orig = liveMedia[idx];
                 if (orig) cNode.replaceWith(buildMediaSnapshot(orig));
                 else cNode.remove();
             });
-            // 保留正文内部正则与前端卡片的 id，使内联 <style>#id 样式在翻页期间完全生效不闪烁
-            sanitizeCloneTree(mClone, false);
+            // Resolved styles no longer depend on duplicate IDs or global style
+            // elements, which could otherwise change the live destination page.
+            mClone.querySelectorAll('style, link[rel="stylesheet"]').forEach(node => node.remove());
+            sanitizeCloneTree(mClone, true);
 
             const cVp = mClone.querySelector('.mes_block');
             const cText = mClone.querySelector('.mes_block > .mes_text');
@@ -1820,9 +1916,14 @@
 
             const fClone = footer.cloneNode(true);
             fClone.className = 'sf-footer-clone';
+            freezeSnapshotTree(footer, fClone, `${scope}-footer`, frozenRules);
+            fClone.style.setProperty('margin', '0 auto', 'important');
             sanitizeCloneTree(fClone, true);
 
             cloneChat.append(hClone, mClone, fClone);
+            const frozenStyle = document.createElement('style');
+            frozenStyle.textContent = frozenRules.join('\n');
+            layer.appendChild(frozenStyle);
             leaf.append(cloneChat);
             layer.append(leaf);
             sheld.appendChild(layer);
@@ -2020,6 +2121,7 @@
 
         /* ---- 外观与设置控制 ---- */
         function applyAppearance() {
+            invalidateSnapshot();
             const rootStyle = document.documentElement.style;
             const selBg = backgrounds.find(b => b.id === settings.backgroundId);
             const useImg = !!(selBg && settings.backgroundEnabled);
