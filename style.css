@@ -45,8 +45,8 @@ body.sf-reading.sf-kb-open {
     flex-shrink: 0;
 }
 
-/* ---- 阅读主容器（低层级以完全兼容酒馆原生顶栏下拉面板、Select2 与弹窗） ---- */
-body.sf-reading #sheld {
+/* ---- 阅读主容器 ---- */
+html.sf-lock body.sf-reading #sheld {
     position: fixed !important;
     top: 0 !important;
     left: 0 !important;
@@ -61,9 +61,14 @@ body.sf-reading #sheld {
     border: 0 !important;
     background: var(--sf-paper, #d4dae0) var(--sf-bg-img, none) center / cover no-repeat !important;
     transform: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    filter: none !important;
+    contain: none !important;
+    perspective: none !important;
     clip-path: none !important;
     overflow: hidden !important;
-    z-index: 25 !important;
+    z-index: 40 !important;
     display: block !important;
     box-sizing: border-box !important;
 }
@@ -115,7 +120,7 @@ body.sf-reading .sf-chat-clone > .sf-header-clone {
     width: min(100%, 760px) !important;
     min-height: 34px !important;
     margin: 0 auto !important;
-    pointer-events: auto !important;
+    pointer-events: none !important;
     z-index: 5 !important;
 }
 body.sf-reading #sf-heading,
@@ -129,6 +134,7 @@ body.sf-reading .sf-heading-clone {
     letter-spacing: 0.03em !important;
     color: var(--sf-ink, #2d3540) !important;
     opacity: 0.62 !important;
+    pointer-events: none !important;
 }
 body.sf-reading #sf-info-btn,
 body.sf-reading .sf-info-btn-clone {
@@ -143,6 +149,7 @@ body.sf-reading .sf-info-btn-clone {
     background: transparent !important;
     color: var(--sf-accent, #4a5d70) !important;
     opacity: 0.88 !important;
+    pointer-events: auto !important;
     cursor: pointer !important;
 }
 #sf-info-btn svg,
@@ -387,14 +394,20 @@ body.sf-reading .sf-chat-clone .mes_text .sf-flow-wrap {
 }
 
 /* ---- 顶栏（完全保留酒馆原生与美化间距、下拉栏尺寸、无额外内边距与圆角，仅替换色彩） ---- */
-body.sf-reading:not(.sf-top-open) #top-bar,
-body.sf-reading:not(.sf-top-open) #top-settings-holder {
+html.sf-lock body.sf-reading:not(.sf-top-open) #top-bar,
+html.sf-lock body.sf-reading:not(.sf-top-open) #top-settings-holder {
     opacity: 0 !important;
     visibility: hidden !important;
     pointer-events: none !important;
 }
 
-body.sf-reading.sf-top-open #top-bar {
+html.sf-lock body.sf-reading.sf-top-open #top-bar {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    opacity: 1 !important;
+    visibility: visible !important;
     --SmartThemeBlurTintColor: var(--sf-ui-bg, #d4dae0);
     --SmartThemeBorderColor: var(--sf-border, rgba(74, 93, 112, 0.24));
     background-color: var(--sf-ui-bg, #d4dae0) !important;
@@ -402,32 +415,44 @@ body.sf-reading.sf-top-open #top-bar {
     border-bottom-color: var(--sf-border, rgba(74, 93, 112, 0.24)) !important;
     z-index: 3000 !important;
 }
-body.sf-reading.sf-top-open #top-settings-holder {
+html.sf-lock body.sf-reading.sf-top-open #top-settings-holder {
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
     --SmartThemeBlurTintColor: var(--sf-ui-bg, #d4dae0);
     --SmartThemeBorderColor: var(--sf-border, rgba(74, 93, 112, 0.24));
     z-index: 3001 !important;
 }
-body.sf-reading.sf-top-open #top-settings-holder .drawer-toggle .drawer-icon,
-body.sf-reading.sf-top-open #top-settings-holder .drawer-toggle > i,
-body.sf-reading.sf-top-open #top-bar .drawer-icon {
+html.sf-lock body.sf-reading.sf-top-open #top-settings-holder .drawer-toggle .drawer-icon,
+html.sf-lock body.sf-reading.sf-top-open #top-settings-holder .drawer-toggle > i,
+html.sf-lock body.sf-reading.sf-top-open #top-bar .drawer-icon {
     color: var(--sf-accent, #4a5d70) !important;
 }
 
-body.sf-reading #options,
-body.sf-reading #extensionsMenu {
-    z-index: 3200 !important;
+html.sf-lock body.sf-reading #options,
+html.sf-lock body.sf-reading #extensionsMenu,
+html.sf-lock body.sf-reading #qr--popout,
+html.sf-lock body.sf-reading .ctx-menu,
+html.sf-lock body.sf-reading .popup,
+html.sf-lock body.sf-reading .popup-backdrop,
+html.sf-lock body.sf-reading dialog.popup,
+html.sf-lock body.sf-reading #dialogue_popup,
+html.sf-lock body.sf-reading #shadow_popup {
+    z-index: 10050 !important;
 }
 
-/* ---- 底栏与输入框 ---- */
-body.sf-reading:not(.sf-bot-open) #form_sheld {
+/* ---- 底栏、快速回复 (QR) 与输入框（双 ID 高权重防止被美化主题劫持到顶部） ---- */
+html.sf-lock body.sf-reading:not(.sf-bot-open) #sheld #form_sheld,
+html.sf-lock body.sf-reading:not(.sf-bot-open) #form_sheld {
     display: none !important;
     pointer-events: none !important;
 }
-body.sf-reading #qr--bar,
-body.sf-reading #typing_indicator {
+html.sf-lock body.sf-reading #sheld #form_sheld > :not(#send_form):not(#qr--bar),
+html.sf-lock body.sf-reading #typing_indicator {
     display: none !important;
 }
-body.sf-reading.sf-bot-open #form_sheld {
+html.sf-lock body.sf-reading.sf-bot-open #sheld #form_sheld,
+html.sf-lock body.sf-reading.sf-bot-open #form_sheld {
     display: block !important;
     position: fixed !important;
     left: 0 !important;
@@ -436,42 +461,81 @@ body.sf-reading.sf-bot-open #form_sheld {
     top: auto !important;
     width: 100% !important;
     max-width: 760px !important;
+    height: auto !important;
+    max-height: 46dvh !important;
     margin: 0 auto !important;
     padding: 0 !important;
-    background: transparent !important;
-    border: none !important;
-    box-shadow: none !important;
-    z-index: 2990 !important;
-    pointer-events: auto !important;
-    transform: none !important;
-}
-body.sf-reading.sf-bot-open #send_form {
-    position: relative !important;
-    display: flex !important;
-    visibility: visible !important;
-    opacity: 1 !important;
-    margin: 0 !important;
-    padding-bottom: calc(7px + var(--sf-sab, 0px)) !important;
     background: var(--sf-ui-bg, #d4dae0) !important;
     border: none !important;
     border-top: 1px solid var(--sf-border, rgba(74, 93, 112, 0.24)) !important;
+    box-shadow: none !important;
+    z-index: 95 !important;
+    pointer-events: auto !important;
+    transform: none !important;
+    overflow: visible !important;
+}
+html.sf-lock body.sf-reading.sf-bot-open #sheld #qr--bar,
+html.sf-lock body.sf-reading.sf-bot-open #qr--bar {
+    position: static !important;
+    top: auto !important;
+    bottom: auto !important;
+    left: auto !important;
+    right: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: 110px !important;
+    margin: 0 !important;
+    padding: 6px 10px 2px !important;
+    overflow-y: auto !important;
+    background: var(--sf-ui-bg, #d4dae0) !important;
+    transform: none !important;
+    box-sizing: border-box !important;
+}
+html.sf-lock body.sf-reading.sf-bot-open #sheld #qr--bar:empty,
+html.sf-lock body.sf-reading.sf-bot-open #qr--bar:empty {
+    display: none !important;
+    padding: 0 !important;
+}
+html.sf-lock body.sf-reading.sf-bot-open #qr--bar .qr--button {
+    color: var(--sf-accent, #4a5d70) !important;
+    background: var(--sf-accent-soft, rgba(74, 93, 112, 0.13)) !important;
+    border: 1px solid var(--sf-border, rgba(74, 93, 112, 0.24)) !important;
+    text-shadow: none !important;
+}
+html.sf-lock body.sf-reading.sf-bot-open #sheld #send_form,
+html.sf-lock body.sf-reading.sf-bot-open #send_form {
+    position: relative !important;
+    top: auto !important;
+    bottom: auto !important;
+    left: auto !important;
+    right: auto !important;
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 6px 10px calc(7px + var(--sf-sab, 0px)) !important;
+    background: var(--sf-ui-bg, #d4dae0) !important;
+    border: none !important;
     border-radius: 0 !important;
     box-shadow: none !important;
+    transform: none !important;
+    box-sizing: border-box !important;
 }
-body.sf-reading.sf-bot-open #send_form::after {
-    content: "" !important;
-    position: absolute !important;
-    left: 0 !important;
-    right: 0 !important;
-    top: 100% !important;
-    height: 100px !important;
-    background: var(--sf-ui-bg, #d4dae0) !important;
-    pointer-events: none !important;
+html.sf-lock body.sf-reading.sf-bot-open #sheld #send_form:has(#nonQRFormItems),
+html.sf-lock body.sf-reading.sf-bot-open #send_form:has(#nonQRFormItems) {
+    flex-direction: column !important;
 }
-body.sf-reading.sf-bot-open.sf-kb-open #send_form {
+html.sf-lock body.sf-reading.sf-bot-open #send_form::after {
+    display: none !important;
+}
+html.sf-lock body.sf-reading.sf-bot-open.sf-kb-open #sheld #send_form,
+html.sf-lock body.sf-reading.sf-bot-open.sf-kb-open #send_form {
     padding-bottom: 7px !important;
 }
-body.sf-reading.sf-bot-open #send_textarea {
+html.sf-lock body.sf-reading.sf-bot-open #sheld #send_textarea,
+html.sf-lock body.sf-reading.sf-bot-open #send_textarea {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -479,12 +543,12 @@ body.sf-reading.sf-bot-open #send_textarea {
     min-height: 34px !important;
     resize: none !important;
 }
-body.sf-reading.sf-bot-open #send_form .fa-solid,
-body.sf-reading.sf-bot-open #send_form i,
-body.sf-reading.sf-bot-open #send_but,
-body.sf-reading.sf-bot-open #mes_stop,
-body.sf-reading.sf-bot-open #options_button,
-body.sf-reading.sf-bot-open #extensionsMenuButton {
+html.sf-lock body.sf-reading.sf-bot-open #send_form .fa-solid,
+html.sf-lock body.sf-reading.sf-bot-open #send_form i,
+html.sf-lock body.sf-reading.sf-bot-open #send_but,
+html.sf-lock body.sf-reading.sf-bot-open #mes_stop,
+html.sf-lock body.sf-reading.sf-bot-open #options_button,
+html.sf-lock body.sf-reading.sf-bot-open #extensionsMenuButton {
     color: var(--sf-accent, #4a5d70) !important;
     background: transparent !important;
 }
@@ -498,6 +562,8 @@ body.sf-reading.sf-bot-open:not(.sf-kb-open) #sf-dock {
     flex-direction: column !important;
     gap: 8px !important;
     position: fixed !important;
+    top: auto !important;
+    bottom: 52px;
     left: 0 !important;
     right: 0 !important;
     width: 100% !important;

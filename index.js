@@ -510,17 +510,30 @@
             }
         }
 
+        function clearFormInline() {
+            const form = document.getElementById('form_sheld');
+            if (!form) return;
+            ['position', 'top', 'bottom', 'left', 'right', 'height'].forEach(p => form.style.removeProperty(p));
+        }
+
         function syncBottomDockPos() {
             const form = document.getElementById('form_sheld');
             if (!isBotOpen() || !form) return;
             const vv = window.visualViewport;
-            const ih = window.innerHeight || document.documentElement.clientHeight || 0;
+            const ih = window.innerHeight || document.documentElement.clientHeight || 720;
             let gap = 0;
             if (vv && ih - vv.height > 100) {
                 gap = Math.max(0, Math.round(ih - (vv.height + (vv.offsetTop || 0))));
             }
+            form.style.setProperty('position', 'fixed', 'important');
+            form.style.setProperty('top', 'auto', 'important');
+            form.style.setProperty('left', '0px', 'important');
+            form.style.setProperty('right', '0px', 'important');
+            form.style.setProperty('height', 'auto', 'important');
             form.style.setProperty('bottom', gap + 'px', 'important');
-            const formH = form.getBoundingClientRect().height || 52;
+            const rawH = form.getBoundingClientRect().height || 52;
+            const formH = Math.min(Math.max(44, Math.round(rawH)), Math.round(ih * 0.48));
+            dock.style.setProperty('top', 'auto', 'important');
             dock.style.setProperty('bottom', (gap + formH) + 'px', 'important');
         }
 
@@ -541,13 +554,13 @@
                 document.body.classList.remove('sf-top-open');
                 lockSheldHeight(true);
                 syncBottomDockPos();
+                requestAnimationFrame(syncBottomDockPos);
                 setTimeout(syncBottomDockPos, 60);
             } else {
                 if (was) lastBarCloseTime = Date.now();
-                if (form) {
-                    form.style.removeProperty('bottom');
-                    if (form.contains(document.activeElement)) document.activeElement?.blur?.();
-                }
+                clearFormInline();
+                if (form && form.contains(document.activeElement)) document.activeElement?.blur?.();
+                dock.style.removeProperty('top');
                 dock.style.removeProperty('bottom');
                 clearTimeout(unlockTimer);
                 unlockTimer = setTimeout(() => {
@@ -569,12 +582,11 @@
             setBotBar(false);
         }
 
-        // 若通过快捷键或外部入口展开了酒馆顶栏下拉面板，自动显现顶栏以保证面板正常展开
-        const topHolder = document.getElementById('top-settings-holder');
-        if (topHolder) {
-            new MutationObserver(() => {
-                if (enabled && hasOpenDrawer() && !isTopOpen()) setTopBar(true);
-            }).observe(topHolder, { attributes: true, subtree: true, attributeFilter: ['class'] });
+        const formSheld = document.getElementById('form_sheld');
+        if (formSheld && typeof ResizeObserver !== 'undefined') {
+            new ResizeObserver(() => {
+                if (enabled && isBotOpen()) syncBottomDockPos();
+            }).observe(formSheld);
         }
 
         function updateVP() {
@@ -1088,7 +1100,9 @@
                 if (infoDlg.open) infoDlg.close();
                 if (dirDlg.open) dirDlg.close();
                 document.body.classList.remove('sf-top-open', 'sf-bot-open', 'sf-kb-open');
-                document.getElementById('form_sheld')?.style.removeProperty('bottom');
+                clearFormInline();
+                dock.style.removeProperty('top');
+                dock.style.removeProperty('bottom');
                 header.remove();
                 footer.remove();
                 resetChatTransform();
@@ -1532,8 +1546,8 @@
 
         chat.addEventListener('pointerdown', e => {
             if (!enabled || turning || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
-            if (isTopOpen() || isBotOpen() || Date.now() - lastBarCloseTime < 420) return;
-            if (e.target.closest(INTERACTIVE) || e.target.closest('#sf-header')) return;
+            if (isTopOpen() || isBotOpen() || Date.now() - lastBarCloseTime < 220) return;
+            if (e.target.closest(INTERACTIVE) || e.target.closest('#sf-info-btn')) return;
             const rect = chat.getBoundingClientRect();
             if (!rect.width || !rect.height) return;
             drag = {
@@ -1582,19 +1596,21 @@
         chat.addEventListener('pointercancel', endDrag);
 
         chat.addEventListener('click', e => {
-            if (!enabled || performance.now() < suppressTapUntil || e.target.closest('#sf-header')) return;
+            if (!enabled || performance.now() < suppressTapUntil || e.target.closest('#sf-info-btn')) return;
             if (e.target.closest(INTERACTIVE) || window.getSelection?.()?.toString()) {
                 if (e.target.closest('summary, details')) setTimeout(() => enabled && layout(), 50);
                 return;
             }
             if (isTopOpen() || isBotOpen()) { closeBars(); return; }
-            if (Date.now() - lastBarCloseTime < 420) return;
+            if (Date.now() - lastBarCloseTime < 220) return;
 
             const rect = chat.getBoundingClientRect();
             const py = e.clientY - rect.top;
             const rx = (e.clientX - rect.left) / rect.width;
-            if (py <= 50) setTopBar(true);
-            else if (py >= rect.height - 74) setBotBar(true);
+            const topZone = Math.max(76, rect.height * 0.10);
+            const botZone = Math.max(82, rect.height * 0.10);
+            if (py <= topZone) setTopBar(true);
+            else if (py >= rect.height - botZone) setBotBar(true);
             else if (rx < 0.32) turn(-1);
             else if (rx > 0.68) turn(1);
             else openSettings();
