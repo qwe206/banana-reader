@@ -357,7 +357,7 @@
             </div>
             <input type="range" id="sf-prog" min="0" max="0" step="1" value="0">
         `;
-        document.body.appendChild(dock);
+        sheld.appendChild(dock);
 
         const fab = document.createElement('button');
         fab.id = 'sf-fab';
@@ -559,8 +559,13 @@
             form.style.setProperty('transform', 'none', 'important');
             form.style.setProperty('z-index', '95', 'important');
             form.style.setProperty('bottom', gap + 'px', 'important');
-            const rawH = form.getBoundingClientRect().height || 52;
-            const formH = Math.min(Math.max(44, Math.round(rawH)), Math.round(ih * 0.48));
+            const sendForm = document.getElementById('send_form');
+            const qrBar = document.getElementById('qr--bar');
+            let rawH = sendForm ? sendForm.getBoundingClientRect().height : (form.getBoundingClientRect().height || 52);
+            if (qrBar && sendForm && !sendForm.contains(qrBar)) {
+                rawH += qrBar.getBoundingClientRect().height;
+            }
+            const formH = Math.min(Math.max(44, Math.round(rawH || 52)), Math.round(ih * 0.48));
             dock.style.setProperty('top', 'auto', 'important');
             dock.style.setProperty('bottom', (gap + formH) + 'px', 'important');
         }
