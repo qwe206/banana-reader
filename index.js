@@ -1391,10 +1391,10 @@
         const isTopOpen = () => document.body.classList.contains('sf-top-open');
         const isBotOpen = () => document.body.classList.contains('sf-bot-open');
 
-        // Native drawers own the host layout while open. Keep logical reading
-        // state, but release full-screen overrides until the last drawer closes.
+        // Only explicit message-menu/edit sessions need the normal chat layout.
+        // Top drawers remain overlays and must never toggle reading mode.
         function syncNativePanels() {
-            const suspend = enabled && (hasOpenDrawer() || !!nativeMessageSession);
+            const suspend = enabled && !!nativeMessageSession;
             if (suspend === nativePanelSuspended) return;
             nativePanelSuspended = suspend;
             if (suspend) {
@@ -3127,13 +3127,6 @@
                 if (et[ev]) es.on(et[ev], () => { if (enabled) schedule(); });
             });
         }
-
-        const nativePanelObserver = new MutationObserver(records => {
-            if (records.some(r => r.type === 'childList' || r.target.matches?.('.drawer-content'))) syncNativePanels();
-        });
-        // Class changes cover ST's openDrawer state; child changes cover panels
-        // created/removed by extensions. This observer never changes drawer state.
-        nativePanelObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
 
         renderColorPresets();
         applyAppearance();

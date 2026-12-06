@@ -1477,3 +1477,8 @@ dialog.sf-sheet { --sf-music-shadow: none; }
     outline: 2px solid var(--sf-accent);
     outline-offset: 2px;
 }
+
+/* Keep the character drawer above the reading canvas without changing modes. */
+html.sf-lock body.sf-reading #rightNavHolder:has(.drawer-content.openDrawer) {
+    z-index: 3002 !important;
+}
