@@ -386,11 +386,6 @@ html.sf-lock body.sf-reading.sf-top-open #top-bar {
     visibility: visible !important;
     transition: none !important;
     animation: none !important;
-    --SmartThemeBlurTintColor: var(--sf-ui-bg, #d4dae0);
-    --SmartThemeBorderColor: var(--sf-border, rgba(74, 93, 112, 0.24));
-    background-color: var(--sf-ui-bg, #d4dae0) !important;
-    background-image: none !important;
-    border-bottom-color: var(--sf-border, rgba(74, 93, 112, 0.24)) !important;
     z-index: 3000 !important;
 }
 html.sf-lock body.sf-reading.sf-top-open #top-settings-holder {
@@ -401,8 +396,6 @@ html.sf-lock body.sf-reading.sf-top-open #top-settings-holder {
     pointer-events: auto !important;
     transition: none !important;
     animation: none !important;
-    --SmartThemeBlurTintColor: var(--sf-ui-bg, #d4dae0);
-    --SmartThemeBorderColor: var(--sf-border, rgba(74, 93, 112, 0.24));
     z-index: 3001 !important;
 }
 html.sf-lock body.sf-reading.sf-top-open #top-settings-holder > .drawer > .drawer-toggle {
@@ -421,7 +414,6 @@ html.sf-lock body.sf-reading.sf-top-open :is(#top-settings-holder .drawer-toggle
     transform: none !important;
     transition: none !important;
     animation: none !important;
-    color: var(--sf-accent, #4a5d70) !important;
 }
 html.sf-lock body.sf-reading.sf-top-open #top-settings-holder > .drawer {
     opacity: 1 !important;
@@ -433,7 +425,6 @@ html.sf-lock body.sf-reading.sf-top-open #top-settings-holder > .drawer {
 html.sf-lock body.sf-reading.sf-top-open #top-settings-holder .drawer-icon::before {
     opacity: 1 !important;
     visibility: visible !important;
-    color: inherit !important;
     transition: none !important;
     animation: none !important;
 }
@@ -470,9 +461,6 @@ html.sf-lock body.sf-reading.sf-bot-open :is(#sheld #form_sheld, #form_sheld) {
     max-height: none !important;
     margin: 0 auto !important;
     padding: 0 !important;
-    background: var(--sf-ui-bg, #d4dae0) !important;
-    border: none !important;
-    border-top: 1px solid var(--sf-border, rgba(74, 93, 112, 0.24)) !important;
     box-shadow: none !important;
     z-index: 95 !important;
     pointer-events: auto !important;
@@ -482,9 +470,6 @@ html.sf-lock body.sf-reading.sf-bot-open :is(#sheld #form_sheld, #form_sheld) {
     overflow: visible !important;
 }
 html.sf-lock body.sf-reading.sf-bot-open #qr--bar .qr--button {
-    color: var(--sf-accent, #4a5d70) !important;
-    background-color: var(--sf-accent-soft, rgba(74, 93, 112, 0.13)) !important;
-    border-color: var(--sf-border, rgba(74, 93, 112, 0.24)) !important;
     text-shadow: none !important;
 }
 html.sf-lock body.sf-reading.sf-bot-open :is(#sheld #send_form, #send_form) {
@@ -497,8 +482,6 @@ html.sf-lock body.sf-reading.sf-bot-open :is(#sheld #send_form, #send_form) {
     height: auto !important;
     margin: 0 !important;
     padding: 6px 10px calc(7px + var(--sf-sab, 0px)) !important;
-    background: var(--sf-ui-bg, #d4dae0) !important;
-    border: none !important;
     border-radius: 0 !important;
     box-shadow: none !important;
     transform: none !important;
@@ -514,16 +497,11 @@ html.sf-lock body.sf-reading.sf-bot-open.sf-kb-open :is(#sheld #send_form, #send
     padding-bottom: 7px !important;
 }
 html.sf-lock body.sf-reading.sf-bot-open :is(#sheld #send_textarea, #send_textarea) {
-    background: transparent !important;
-    border: none !important;
     box-shadow: none !important;
-    color: var(--sf-ui-fg, #2d3540) !important;
     min-height: 34px !important;
     resize: none !important;
 }
 html.sf-lock body.sf-reading.sf-bot-open #send_form :is(.fa-solid, i, #send_but, #mes_stop, #options_button, #extensionsMenuButton) {
-    color: var(--sf-accent, #4a5d70) !important;
-    background: transparent !important;
 }
 
 /* ---- 底部章节进度坞 ---- */
@@ -1401,4 +1379,27 @@ dialog.sf-sheet { --sf-music-shadow: none; }
 }
 @media (prefers-reduced-motion: reduce) {
     #sf-settings *, #sf-settings *::before, #sf-settings *::after { transition: none !important; animation: none !important; }
+}
+
+/* Quick switching belongs only to the reader's message information panel. */
+#sf-info .sf-swipe-quick {
+    display: block;
+    width: 100%;
+    min-height: 28px;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: var(--sf-accent);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+#sf-info .sf-swipe-quick:focus-visible {
+    outline: 2px solid var(--sf-accent);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+#sf-info .sf-swipe-quick:disabled {
+    color: var(--sf-ui-fg);
+    cursor: default;
 }

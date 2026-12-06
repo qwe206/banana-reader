@@ -86,6 +86,7 @@
         if (!/^#[0-9a-f]{6}$/i.test(settings.accent || '')) settings.accent = null;
 
         let enabled = false;
+        let nativePanelSuspended = false;
         let active = null;
         let activeIndex = 0;
         let page = 0;
@@ -1306,7 +1307,7 @@
             <dl class="sf-meta-grid">
                 <div class="sf-meta-card"><dt>耗时</dt><dd data-timer>暂无</dd></div>
                 <div class="sf-meta-card"><dt>Token</dt><dd data-tokens>暂无</dd></div>
-                <div class="sf-meta-card"><dt>版本</dt><dd data-swipe>1 / 1</dd></div>
+                <div class="sf-meta-card"><dt>版本</dt><dd><button type="button" class="sf-swipe-quick" data-swipe disabled aria-label="只有一个版本">1 / 1</button></dd></div>
             </dl>
             <div class="sf-reasoning-head"><span>思维链</span><small data-state></small></div>
             <div class="sf-reasoning-box" tabindex="0"></div>
@@ -1348,6 +1349,34 @@
         const hasOpenDrawer = () => openDrawerList().length > 0;
         const isTopOpen = () => document.body.classList.contains('sf-top-open');
         const isBotOpen = () => document.body.classList.contains('sf-bot-open');
+
+        // Native drawers own the host layout while open. Keep logical reading
+        // state, but release full-screen overrides until the last drawer closes.
+        function syncNativePanels() {
+            const suspend = enabled && hasOpenDrawer();
+            if (suspend === nativePanelSuspended) return;
+            nativePanelSuspended = suspend;
+            if (suspend) {
+                cancelTurn();
+                cancelAnimationFrame(frame);
+                frame = 0;
+                activeResizeObs?.disconnect();
+                snapshotThemeObserver.disconnect();
+                lockSheldHeight(false);
+                clearFormInline();
+                document.documentElement.classList.remove('sf-lock');
+                document.body.classList.remove('sf-reading');
+                syncStatusBarColor(false);
+            } else if (enabled) {
+                document.documentElement.classList.add('sf-lock');
+                document.body.classList.add('sf-reading');
+                syncStatusBarColor(true);
+                observeSnapshotTheme();
+                watchActiveSize();
+                schedule();
+            }
+        }
+
 
         function lockSheldHeight(lock) {
             clearTimeout(unlockTimer);
@@ -1397,7 +1426,7 @@
 
         function syncBottomDockPos() {
             const form = document.getElementById('form_sheld');
-            if (!isBotOpen() || !form) return;
+            if (nativePanelSuspended || !isBotOpen() || !form) return;
             const vv = window.visualViewport;
             const ih = window.innerHeight || document.documentElement.clientHeight || 720;
             let gap = 0;
@@ -1479,7 +1508,7 @@
 
         function updateVP() {
             vpRaf = 0;
-            if (!enabled) return;
+            if (!enabled || nativePanelSuspended) return;
             const vv = window.visualViewport;
             const ih = window.innerHeight || document.documentElement.clientHeight || 0;
             const kbOpen = !!(vv && ih - vv.height > 100);
@@ -1651,7 +1680,8 @@
             const chapTxt = dock.querySelector('#sf-dock-chap');
             const maxStr = String(Math.max(0, list.length - 1));
             if (prog.max !== maxStr) prog.max = maxStr;
-            prog.disabled = list.length < 2;
+            const progressDisabled = list.length < 2;
+            if (prog.disabled !== progressDisabled) prog.disabled = progressDisabled;
             if (!seeking && idx >= 0) prog.value = String(idx);
             if (!seeking) setText(chapTxt, formatDockProgress(active, page, list));
         }
@@ -1677,7 +1707,7 @@
         }
 
         function layout() {
-            if (!enabled) return;
+            if (!enabled || nativePanelSuspended) return;
             const list = messages();
             if (active) {
                 const colW = applyColumnsTo(active);
@@ -1685,7 +1715,8 @@
                 if (v && colW > 0) {
                     const tp = totalPagesOf(active);
                     page = Math.max(0, Math.min(page, tp - 1));
-                    v.scrollLeft = page * (colW + 40);
+                    const targetScroll = page * (colW + 40);
+                    if (Math.abs(v.scrollLeft - targetScroll) > 0.5) v.scrollLeft = targetScroll;
                 }
             }
             const i = list.indexOf(active);
@@ -1703,8 +1734,8 @@
             active = el;
             page = 0;
             if (active) {
-                active.classList.remove('sf-preload');
-                active.classList.add('sf-active');
+                if (active.classList.contains('sf-preload')) active.classList.remove('sf-preload');
+                if (!active.classList.contains('sf-active')) active.classList.add('sf-active');
                 layout();
                 if (goLast) {
                     page = Math.max(0, totalPagesOf(active) - 1);
@@ -2155,17 +2186,25 @@
 
         function sync() {
             frame = 0;
-            if (!enabled) return;
+            if (!enabled || nativePanelSuspended) return;
             if (chat.firstElementChild !== header) chat.prepend(header);
             if (chat.lastElementChild !== footer) chat.append(footer);
             const list = messages();
             if (!list.length) { active = null; updateHeaderFooter(); return; }
             if (!active || !list.includes(active)) {
                 cancelTurn();
-                selectMessage(list[Math.min(activeIndex, list.length - 1)] || list[list.length - 1]);
+                // The host may replace a message node while rendering a reply.
+                // Restore its page by message ID instead of treating it as navigation.
+                const replacement = active && list.find(m => m.getAttribute('mesid') === active.getAttribute('mesid'));
+                const savedPage = page;
+                selectMessage(replacement || list[Math.min(activeIndex, list.length - 1)] || list[list.length - 1]);
+                if (replacement) {
+                    page = savedPage;
+                    layout();
+                }
             } else {
-                active.classList.remove('sf-preload');
-                active.classList.add('sf-active');
+                if (active.classList.contains('sf-preload')) active.classList.remove('sf-preload');
+                if (!active.classList.contains('sf-active')) active.classList.add('sf-active');
                 layout();
             }
         }
@@ -2209,6 +2248,7 @@
                 clearReadingMarks();
                 syncStatusBarColor(false);
             }
+            syncNativePanels();
             syncSettingsUI();
             positionFab();
         }
@@ -2256,7 +2296,7 @@
             else rootStyle.removeProperty('--sf-bg-img');
 
             fab.hidden = !!settings.hideFloat;
-            if (enabled) syncStatusBarColor(true);
+            if (enabled && !nativePanelSuspended) syncStatusBarColor(true);
             syncSettingsUI();
             if (enabled) layout();
             if (enabled) scheduleSnapshotWarmup();
@@ -2464,7 +2504,15 @@
 
             const swIdx = msg?.swipe_id ?? 0;
             const swTot = Math.max(1, msg?.swipes?.length || 1);
-            setText(infoDlg.querySelector('[data-swipe]'), `${swIdx + 1} / ${swTot}`);
+            const quickSwipe = infoDlg.querySelector('[data-swipe]');
+            setText(quickSwipe, `${swIdx + 1} / ${swTot}`);
+            // Only switch among saved replies; never request a new generation.
+            const quickDirection = swIdx < swTot - 1 ? 'right' : 'left';
+            const quickNative = infoMessage.querySelector('.swipe_' + quickDirection);
+            quickSwipe.disabled = swTot <= 1 || !quickNative || quickNative.matches(':disabled,[aria-disabled="true"],.disabled');
+            quickSwipe.dataset.direction = quickDirection;
+            quickSwipe.title = quickSwipe.disabled ? '暂无可切换的版本' : quickDirection === 'right' ? '点击切换下一版本' : '点击切换上一版本';
+            quickSwipe.setAttribute('aria-label', `版本 ${swIdx + 1} / ${swTot}，${quickSwipe.title}`);
 
             const thinking = infoMessage.dataset.reasoningState === 'thinking';
             setText(infoDlg.querySelector('[data-state]'), thinking ? '思考中…' : '');
@@ -2494,6 +2542,20 @@
         infoDlg.querySelector('[data-close]').addEventListener('click', () => infoDlg.close());
         infoDlg.addEventListener('close', () => { clearInterval(infoTimer); infoTimer = null; infoMessage = null; });
         infoDlg.addEventListener('click', e => {
+            const quick = e.target.closest('[data-swipe]');
+            if (quick && infoMessage) {
+                refreshInfo();
+                if (quick.disabled || !infoMessage) return;
+                const native = infoMessage.querySelector('.swipe_' + quick.dataset.direction);
+                if (native) {
+                    infoDlg.close();
+                    cancelTurn();
+                    page = 0;
+                    native.click();
+                    schedule();
+                }
+                return;
+            }
             const sw = e.target.closest('[data-sw]');
             if (sw && infoMessage) {
                 const native = infoMessage.querySelector('.swipe_' + sw.dataset.sw);
@@ -2554,10 +2616,14 @@
         });
 
         /* ---- 悬浮球拖拽与点击 ---- */
-        function positionFab() {
+        function fabBounds() {
             const vw = window.innerWidth || 375, vh = window.innerHeight || 720;
-            const minX = 8, maxX = Math.max(minX, vw - 54);
-            const minY = 56, maxY = Math.max(minY, vh - 80);
+            // Keep half the button reachable at either edge, including after resize.
+            const halfWidth = (fab.offsetWidth || 44) / 2;
+            return { minX: -halfWidth, maxX: vw - halfWidth, minY: 56, maxY: Math.max(56, vh - 80) };
+        }
+        function positionFab() {
+            const { minX, maxX, minY, maxY } = fabBounds();
             const x = Number.isFinite(settings.floatX) ? Math.max(0, Math.min(1, settings.floatX)) : 1;
             const y = Number.isFinite(settings.floatY) ? Math.max(0, Math.min(1, settings.floatY)) : 0.56;
             fab.style.setProperty('left', Math.round(minX + (maxX - minX) * x) + 'px', 'important');
@@ -2572,8 +2638,8 @@
                 e.stopPropagation();
                 down = true; moved = false;
                 sx = e.clientX; sy = e.clientY;
-                const r = fab.getBoundingClientRect();
-                ox = r.left; oy = r.top;
+                // Use layout coordinates so hover scaling cannot shift the drag origin.
+                ox = fab.offsetLeft; oy = fab.offsetTop;
             });
             fab.addEventListener('pointermove', e => {
                 if (!down || !e.isPrimary) return;
@@ -2584,9 +2650,7 @@
                     try { fab.setPointerCapture(e.pointerId); } catch {}
                 }
                 if (moved) {
-                    const vw = window.innerWidth || 375, vh = window.innerHeight || 720;
-                    const minX = 8, maxX = Math.max(minX, vw - 54);
-                    const minY = 56, maxY = Math.max(minY, vh - 80);
+                    const { minX, maxX, minY, maxY } = fabBounds();
                     const nx = Math.max(minX, Math.min(maxX, ox + dx));
                     const ny = Math.max(minY, Math.min(maxY, oy + dy));
                     settings.floatX = (nx - minX) / Math.max(1, maxX - minX);
@@ -2759,10 +2823,9 @@
                 const ta = document.getElementById('send_textarea');
                 if (ta && ta.value.trim()) {
                     setBotBar(false);
-                    setTimeout(() => {
-                        const list = messages();
-                        if (list.length) selectMessage(list[list.length - 1], false);
-                    }, 150);
+                    // Sending is not navigation: keep the current chapter and page,
+                    // including while the host is still waiting for a reply.
+                    schedule();
                 }
             }
         }, true);
@@ -2827,6 +2890,13 @@
                 if (et[ev]) es.on(et[ev], () => { if (enabled) schedule(); });
             });
         }
+
+        const nativePanelObserver = new MutationObserver(records => {
+            if (records.some(r => r.type === 'childList' || r.target.matches?.('.drawer-content'))) syncNativePanels();
+        });
+        // Class changes cover ST's openDrawer state; child changes cover panels
+        // created/removed by extensions. This observer never changes drawer state.
+        nativePanelObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
 
         applyAppearance();
         positionFab();
