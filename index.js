@@ -7,6 +7,7 @@
         if (!chat || !sheld || document.getElementById('sf-fab')) return;
 
         const STORAGE_KEY = 'st_folio_reader_v1';
+        const COLOR_PRESETS_KEY = 'st_folio_color_presets_v1';
         const MUSIC_KEY = 'st_folio_music_v1';
         const DB_NAME = 'st_folio_reader_assets';
         const DB_STORE = 'assets';
@@ -85,8 +86,23 @@
         if (!['curl', 'cover', 'slide', 'vertical', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
         if (!/^#[0-9a-f]{6}$/i.test(settings.accent || '')) settings.accent = null;
 
+        let colorPresets = [];
+        try {
+            const saved = JSON.parse(localStorage.getItem(COLOR_PRESETS_KEY) || '[]');
+            if (Array.isArray(saved)) {
+                const seen = new Set();
+                colorPresets = saved.filter(p => {
+                    if (!p || typeof p.id !== 'string' || seen.has(p.id) || typeof p.name !== 'string' || !p.name.trim()) return false;
+                    if (![p.paper, p.ink, p.accent].every(c => /^#[0-9a-f]{6}$/i.test(c || ''))) return false;
+                    seen.add(p.id);
+                    return true;
+                }).map(p => ({ id: p.id, name: p.name.trim().slice(0, 32), paper: p.paper.toLowerCase(), ink: p.ink.toLowerCase(), accent: p.accent.toLowerCase() }));
+            }
+        } catch {}
+
         let enabled = false;
         let nativePanelSuspended = false;
+        let nativeMessageSession = null;
         let active = null;
         let activeIndex = 0;
         let page = 0;
@@ -456,6 +472,16 @@
                         <button type="button" class="sf-accent-reset" data-act="reset-accent">恢复自动取色</button>
                     </div>
                     <p class="sf-note" id="sf-accent-help">统一调整按钮、边框和矢量图标；面板底色保持不变。</p>
+                </div>
+                <div class="sf-saved-colors">
+                    <div class="sf-sec-title">我的配色</div>
+                    <label class="sf-note" for="sf-preset-name">配色名称</label>
+                    <div class="sf-preset-save-row">
+                        <input id="sf-preset-name" type="text" maxlength="32" placeholder="例如：黑底暖黄" autocomplete="off">
+                        <button type="button" class="sf-accent-reset" data-act="save-colors">保存当前配色</button>
+                    </div>
+                    <p class="sf-note" id="sf-preset-status" role="status">保存纸张、正文和图标颜色；保留在当前浏览器。</p>
+                    <div class="sf-theme-grid" id="sf-color-presets"></div>
                 </div>
             </div>
             <div class="sf-pane" data-pane="typo">
@@ -1312,13 +1338,28 @@
             <div class="sf-reasoning-head"><span>思维链</span><small data-state></small></div>
             <div class="sf-reasoning-box" tabindex="0"></div>
             <div class="sf-info-btns">
-                <button type="button" data-sw="left">${ICONS.prev}<span>上一版本</span></button>
-                <button type="button" data-sw="right"><span>下一版本 / 换一条</span>${ICONS.next}</button>
-                <button type="button" data-open-dir>${ICONS.toc}<span>章节目录</span></button>
-                <button type="button" data-open-set>${ICONS.sliders}<span>阅读控制台</span></button>
+                <button type="button" data-sw="left">${ICONS.prev}<span>上一条</span></button>
+                <button type="button" data-sw="right"><span>下一条</span>${ICONS.next}</button>
+                <button type="button" data-native-action="menu">${ICONS.more}<span>消息菜单</span></button>
+                <button type="button" data-native-action="edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m16 3 5 5L8 21H3v-5Z M13 6l5 5"/></svg><span>编辑消息</span></button>
             </div>
         `;
         document.body.appendChild(infoDlg);
+
+        const versionsDlg = document.createElement('dialog');
+        versionsDlg.id = 'sf-versions';
+        versionsDlg.className = 'sf-sheet';
+        versionsDlg.setAttribute('aria-labelledby', 'sf-versions-title');
+        versionsDlg.innerHTML = `<div class="sf-handle"></div><div class="sf-sheet-head"><h2 id="sf-versions-title">版本预览</h2><button type="button" class="sf-x-btn" data-close aria-label="关闭">${ICONS.close}</button></div><p class="sf-note" data-version-status role="status"></p><div class="sf-dir-list"></div>`;
+        document.body.appendChild(versionsDlg);
+        let versionSession = null;
+        let versionBusy = false;
+        const nativeReturn = document.createElement('button');
+        nativeReturn.id = 'sf-native-return';
+        nativeReturn.type = 'button';
+        nativeReturn.textContent = '返回阅读';
+        nativeReturn.hidden = true;
+        document.body.appendChild(nativeReturn);
 
         /* ---- 章节目录抽屉 ---- */
         const dirDlg = document.createElement('dialog');
@@ -1335,7 +1376,7 @@
         `;
         document.body.appendChild(dirDlg);
 
-        [setDlg, infoDlg, dirDlg].forEach(d => {
+        [setDlg, infoDlg, dirDlg, versionsDlg].forEach(d => {
             d.addEventListener('click', e => {
                 if (e.target === d) {
                     const r = d.getBoundingClientRect();
@@ -1353,7 +1394,7 @@
         // Native drawers own the host layout while open. Keep logical reading
         // state, but release full-screen overrides until the last drawer closes.
         function syncNativePanels() {
-            const suspend = enabled && hasOpenDrawer();
+            const suspend = enabled && (hasOpenDrawer() || !!nativeMessageSession);
             if (suspend === nativePanelSuspended) return;
             nativePanelSuspended = suspend;
             if (suspend) {
@@ -2214,6 +2255,12 @@
             if (appearanceFrame) { saveSettings(); applyAppearance(); }
             cancelTurn();
             enabled = !!val;
+            if (!enabled) {
+                nativeMessageSession = null;
+                nativeReturn.hidden = true;
+                versionsDlg.close();
+                versionSession = null;
+            }
             document.documentElement.classList.toggle('sf-lock', enabled);
             document.body.classList.toggle('sf-reading', enabled);
             if (enabled) {
@@ -2325,12 +2372,76 @@
             });
             setDlg.querySelectorAll('[data-theme]').forEach(btn => {
                 const t = THEMES[Number(btn.dataset.theme)];
-                btn.setAttribute('aria-pressed', String(!settings.backgroundEnabled && t.paper === settings.paper && t.ink === settings.ink));
+                btn.setAttribute('aria-pressed', String(!settings.backgroundEnabled && !settings.accent && t.paper === settings.paper && t.ink === settings.ink));
+            });
+            setDlg.querySelectorAll('[data-color-preset]').forEach(btn => {
+                const p = colorPresets.find(p => p.id === btn.dataset.colorPreset);
+                const selected = p && !settings.backgroundEnabled && p.paper === settings.paper && p.ink === settings.ink && p.accent === settings.accent;
+                btn.setAttribute('aria-pressed', String(!!selected));
             });
             setDlg.querySelectorAll('[data-flip]').forEach(btn => {
                 btn.setAttribute('aria-pressed', String(btn.dataset.flip === settings.flipMode));
             });
         }
+
+        function storeColorPresets(next) {
+            try { localStorage.setItem(COLOR_PRESETS_KEY, JSON.stringify(next)); }
+            catch {
+                setText(setDlg.querySelector('#sf-preset-status'), '未能保存：浏览器存储不可用或空间不足，请稍后重试。');
+                return false;
+            }
+            colorPresets = next;
+            renderColorPresets();
+            syncSettingsUI();
+            return true;
+        }
+        function renderColorPresets() {
+            const grid = setDlg.querySelector('#sf-color-presets');
+            grid.replaceChildren(...colorPresets.map(p => {
+                const item = document.createElement('div');
+                item.className = 'sf-saved-color';
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'sf-theme-card';
+                button.dataset.colorPreset = p.id;
+                button.style.setProperty('--card-bg', p.paper);
+                button.style.setProperty('--card-fg', p.ink);
+                button.style.setProperty('--card-accent', p.accent);
+                const sample = document.createElement('strong');
+                sample.innerHTML = `Aa ${ICONS.fabBook}`;
+                const name = document.createElement('span');
+                name.textContent = p.name;
+                button.append(sample, name);
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'sf-preset-delete';
+                remove.dataset.deleteColorPreset = p.id;
+                remove.setAttribute('aria-label', `删除配色“${p.name}”`);
+                remove.title = `删除配色“${p.name}”`;
+                remove.innerHTML = ICONS.close;
+                item.append(button, remove);
+                return item;
+            }));
+        }
+        function saveColorPreset() {
+            const input = setDlg.querySelector('#sf-preset-name');
+            const status = setDlg.querySelector('#sf-preset-status');
+            const name = input.value.trim();
+            if (!name) { setText(status, '请给这套配色起个名字。'); input.focus(); return; }
+            if (colorPresets.some(p => p.name === name)) { setText(status, '这个名称已使用，请换个名字保存。'); input.focus(); return; }
+            const preset = {
+                id: globalThis.crypto?.randomUUID?.() || `color-${Date.now()}-${Math.random().toString(36).slice(2)}`, name: name.slice(0, 32),
+                paper: rgbToHex(...hexToRgb(settings.paper)), ink: rgbToHex(...hexToRgb(settings.ink)),
+                accent: settings.accent || derivePalette(currentBaseBg, settings.ink).accent
+            };
+            if (storeColorPresets([...colorPresets, preset])) {
+                input.value = '';
+                setText(status, `已保存“${preset.name}”，点击下方卡片即可使用。`);
+            }
+        }
+        setDlg.querySelector('#sf-preset-name').addEventListener('keydown', e => {
+            if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); saveColorPreset(); }
+        });
 
         function renderBgGrid() {
             const grid = setDlg.querySelector('#sf-bg-grid');
@@ -2404,10 +2515,28 @@
                 setDlg.querySelectorAll('.sf-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === k));
                 return;
             }
+            const presetBtn = e.target.closest('[data-color-preset]');
+            if (presetBtn) {
+                const p = colorPresets.find(p => p.id === presetBtn.dataset.colorPreset);
+                if (!p) return;
+                settings.paper = p.paper; settings.ink = p.ink; settings.accent = p.accent;
+                settings.backgroundEnabled = false;
+                saveSettings(); applyAppearance(); renderBgGrid();
+                setText(setDlg.querySelector('#sf-preset-status'), `已使用“${p.name}”。`);
+                return;
+            }
+            const deletePreset = e.target.closest('[data-delete-color-preset]');
+            if (deletePreset) {
+                const p = colorPresets.find(p => p.id === deletePreset.dataset.deleteColorPreset);
+                if (p && storeColorPresets(colorPresets.filter(item => item !== p))) {
+                    setText(setDlg.querySelector('#sf-preset-status'), `已删除“${p.name}”，当前配色保持不变。`);
+                }
+                return;
+            }
             const themeBtn = e.target.closest('[data-theme]');
             if (themeBtn) {
                 const t = THEMES[Number(themeBtn.dataset.theme)];
-                settings.paper = t.paper; settings.ink = t.ink; settings.backgroundEnabled = false;
+                settings.paper = t.paper; settings.ink = t.ink; settings.accent = null; settings.backgroundEnabled = false;
                 saveSettings(); applyAppearance(); renderBgGrid();
                 return;
             }
@@ -2424,6 +2553,7 @@
 
             const act = e.target.closest('[data-act]')?.dataset.act;
             if (act === 'close') setDlg.close();
+            else if (act === 'save-colors') { saveColorPreset(); }
             else if (act === 'reset-accent') { settings.accent = null; saveSettings(); applyAppearance(); }
             else if (act === 'toggle-mode') { setDlg.close(); setEnabled(!enabled); }
             else if (act === 'reset-typo') {
@@ -2506,13 +2636,12 @@
             const swTot = Math.max(1, msg?.swipes?.length || 1);
             const quickSwipe = infoDlg.querySelector('[data-swipe]');
             setText(quickSwipe, `${swIdx + 1} / ${swTot}`);
-            // Only switch among saved replies; never request a new generation.
-            const quickDirection = swIdx < swTot - 1 ? 'right' : 'left';
-            const quickNative = infoMessage.querySelector('.swipe_' + quickDirection);
-            quickSwipe.disabled = swTot <= 1 || !quickNative || quickNative.matches(':disabled,[aria-disabled="true"],.disabled');
-            quickSwipe.dataset.direction = quickDirection;
-            quickSwipe.title = quickSwipe.disabled ? '暂无可切换的版本' : quickDirection === 'right' ? '点击切换下一版本' : '点击切换上一版本';
-            quickSwipe.setAttribute('aria-label', `版本 ${swIdx + 1} / ${swTot}，${quickSwipe.title}`);
+            quickSwipe.disabled = !msg;
+            quickSwipe.title = '查看各版本摘要并选择';
+            quickSwipe.setAttribute('aria-label', `版本 ${swIdx + 1} / ${swTot}，查看版本预览`);
+            for (const [action, selector] of [['menu', '.extraMesButtonsHint'], ['edit', '.mes_edit']]) {
+                infoDlg.querySelector(`[data-native-action="${action}"]`).disabled = !infoMessage.querySelector(selector);
+            }
 
             const thinking = infoMessage.dataset.reasoningState === 'thinking';
             setText(infoDlg.querySelector('[data-state]'), thinking ? '思考中…' : '');
@@ -2543,17 +2672,25 @@
         infoDlg.addEventListener('close', () => { clearInterval(infoTimer); infoTimer = null; infoMessage = null; });
         infoDlg.addEventListener('click', e => {
             const quick = e.target.closest('[data-swipe]');
-            if (quick && infoMessage) {
-                refreshInfo();
-                if (quick.disabled || !infoMessage) return;
-                const native = infoMessage.querySelector('.swipe_' + quick.dataset.direction);
-                if (native) {
-                    infoDlg.close();
-                    cancelTurn();
-                    page = 0;
-                    native.click();
-                    schedule();
-                }
+            if (quick && infoMessage && !quick.disabled) {
+                openVersions(infoMessage);
+                return;
+            }
+            const nativeAction = e.target.closest('[data-native-action]');
+            if (nativeAction && infoMessage && !nativeAction.disabled) {
+                const mes = infoMessage;
+                const native = mes.querySelector(nativeAction.dataset.nativeAction === 'edit' ? '.mes_edit' : '.extraMesButtonsHint');
+                if (!native || native.matches(':disabled,[aria-disabled="true"],.disabled')) return;
+                infoDlg.close();
+                nativeMessageSession = mes;
+                nativeReturn.hidden = false;
+                syncNativePanels();
+                mes.scrollIntoView({ block: 'center', behavior: 'instant' });
+                // Defer past the opening click so ST's outside-click handler
+                // does not immediately dismiss the native message menu.
+                setTimeout(() => {
+                    if (enabled && nativeMessageSession === mes && native.isConnected) native.click();
+                }, 0);
                 return;
             }
             const sw = e.target.closest('[data-sw]');
@@ -2562,8 +2699,103 @@
                 if (native) { infoDlg.close(); cancelTurn(); page = 0; native.click(); schedule(); }
                 return;
             }
-            if (e.target.closest('[data-open-dir]')) { infoDlg.close(); openDirectory(); return; }
-            if (e.target.closest('[data-open-set]')) { infoDlg.close(); openSettings(); }
+
+        });
+
+        nativeReturn.addEventListener('click', () => {
+            if (chat.querySelector('#curEditTextarea, .edit_textarea')) {
+                showToast('请先保存或取消消息编辑');
+                return;
+            }
+            nativeMessageSession = null;
+            nativeReturn.hidden = true;
+            syncNativePanels();
+        });
+
+        function versionPreview(raw) {
+            const doc = new DOMParser().parseFromString(String(raw || ''), 'text/html');
+            doc.querySelectorAll('script,style,iframe,template').forEach(el => el.remove());
+            return (doc.body.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 180) || '此版本暂无正文';
+        }
+        function openVersions(mes) {
+            const ctx = window.SillyTavern?.getContext?.();
+            const id = Number(mes.getAttribute('mesid'));
+            const msg = ctx?.chat?.[id];
+            if (!msg) return;
+            infoDlg.close();
+            versionSession = { chat: ctx.chat, id, msg };
+            versionBusy = false;
+            const swipes = msg.swipes?.length ? msg.swipes : [msg.mes || getMesText(mes)?.textContent || ''];
+            setText(versionsDlg.querySelector('[data-version-status]'), `共 ${swipes.length} 个版本，点击摘要切换`);
+            versionsDlg.querySelector('.sf-dir-list').replaceChildren(...swipes.map((text, index) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'sf-dir-item';
+                button.dataset.version = String(index);
+                const current = index === (msg.swipe_id ?? 0);
+                if (current) button.setAttribute('aria-current', 'page');
+                const title = document.createElement('strong');
+                title.textContent = `版本 ${index + 1}${current ? ' · 当前' : ''}`;
+                const preview = document.createElement('span');
+                preview.textContent = versionPreview(current ? msg.mes || text : text);
+                button.append(title, preview);
+                return button;
+            }));
+            versionsDlg.showModal();
+            versionsDlg.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+        }
+        versionsDlg.querySelector('[data-close]').addEventListener('click', () => versionsDlg.close());
+        versionsDlg.addEventListener('close', () => { versionSession = null; });
+        versionsDlg.addEventListener('click', async e => {
+            const button = e.target.closest('[data-version]');
+            const session = versionSession;
+            if (!button || !session || versionBusy) return;
+            const target = Number(button.dataset.version);
+            const valid = () => enabled && versionSession === session && window.SillyTavern?.getContext?.()?.chat === session.chat && session.chat[session.id] === session.msg;
+            if (!valid()) { versionsDlg.close(); return; }
+            if (target === (session.msg.swipe_id ?? 0)) { versionsDlg.close(); return; }
+            if (!Number.isInteger(target) || target < 0 || target >= (session.msg.swipes?.length || 0)) return;
+            versionBusy = true;
+            versionsDlg.querySelectorAll('[data-version]').forEach(b => b.disabled = true);
+            const status = versionsDlg.querySelector('[data-version-status]');
+            setText(status, '正在切换…');
+            try {
+                const ctx = window.SillyTavern.getContext();
+                if (ctx.isGenerating?.() || ctx.swipe?.isAllowed?.() === false) throw new Error('请等当前生成或编辑结束后再切换');
+                if (typeof ctx.swipe?.to === 'function') {
+                    await ctx.swipe.to(null, target > (session.msg.swipe_id ?? 0) ? 'right' : 'left', {
+                        message: session.msg, forceMesId: session.id, forceSwipeId: target,
+                        forceDuration: 0, source: 'swipe_picker'
+                    });
+                } else {
+                    // Older ST: use its own buttons and wait for each confirmed
+                    // change. Never write chat data or step beyond saved versions.
+                    for (let steps = 0; valid() && session.msg.swipe_id !== target && steps < session.msg.swipes.length; steps++) {
+                        const previous = session.msg.swipe_id ?? 0;
+                        const mes = messages().find(m => Number(m.getAttribute('mesid')) === session.id);
+                        const native = mes?.querySelector(previous < target ? '.swipe_right' : '.swipe_left');
+                        if (!native || native.matches(':disabled,[aria-disabled="true"],.disabled')) throw new Error('当前消息暂不支持切换版本');
+                        native.click();
+                        const deadline = Date.now() + 2500;
+                        while (valid() && (session.msg.swipe_id ?? 0) === previous && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
+                        if (!valid()) return;
+                        if ((session.msg.swipe_id ?? 0) === previous) throw new Error('ST 未完成切换，请稍后再试');
+                        await new Promise(r => setTimeout(r, 350));
+                    }
+                }
+                if (!valid()) return;
+                if (session.msg.swipe_id !== target) throw new Error('ST 未完成切换，请稍后再试');
+                const mes = messages().find(m => Number(m.getAttribute('mesid')) === session.id);
+                if (mes) { cancelTurn(); selectMessage(mes); }
+                versionsDlg.close();
+            } catch (error) {
+                if (valid()) setText(status, error.message || '切换失败，请重试');
+            } finally {
+                if (versionSession === session) {
+                    versionBusy = false;
+                    versionsDlg.querySelectorAll('[data-version]').forEach(b => b.disabled = false);
+                }
+            }
         });
 
         /* ---- 目录抽屉 ---- */
@@ -2875,6 +3107,11 @@
             if (et.CHAT_CHANGED) es.on(et.CHAT_CHANGED, () => {
                 if (infoDlg.open) infoDlg.close();
                 if (dirDlg.open) dirDlg.close();
+                versionsDlg.close();
+                versionSession = null;
+                nativeMessageSession = null;
+                nativeReturn.hidden = true;
+                syncNativePanels();
                 cancelTurn();
                 clearReadingMarks();
                 active = null; page = 0;
@@ -2898,6 +3135,7 @@
         // created/removed by extensions. This observer never changes drawer state.
         nativePanelObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
 
+        renderColorPresets();
         applyAppearance();
         positionFab();
         renderBgGrid();
