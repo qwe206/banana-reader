@@ -1349,6 +1349,14 @@
         `;
         document.body.appendChild(infoDlg);
 
+        const messageMenuDlg = document.createElement('dialog');
+        messageMenuDlg.id = 'sf-message-menu';
+        messageMenuDlg.className = 'sf-sheet';
+        messageMenuDlg.setAttribute('aria-labelledby', 'sf-message-menu-title');
+        messageMenuDlg.innerHTML = `<div class="sf-handle"></div><div class="sf-sheet-head"><h2 id="sf-message-menu-title">消息操作</h2><button type="button" class="sf-x-btn" data-close aria-label="关闭">${ICONS.close}</button></div><div class="sf-message-actions"></div>`;
+        document.body.appendChild(messageMenuDlg);
+        messageMenuDlg.querySelector('[data-close]').addEventListener('click', () => messageMenuDlg.close());
+
         const versionsDlg = document.createElement('dialog');
         versionsDlg.id = 'sf-versions';
         versionsDlg.className = 'sf-sheet';
@@ -1379,7 +1387,7 @@
         `;
         document.body.appendChild(dirDlg);
 
-        [setDlg, infoDlg, dirDlg, versionsDlg].forEach(d => {
+        [setDlg, infoDlg, dirDlg, versionsDlg, messageMenuDlg].forEach(d => {
             d.addEventListener('click', e => {
                 if (e.target === d) {
                     const r = d.getBoundingClientRect();
@@ -2308,6 +2316,7 @@
             if (!enabled) {
                 nativeMessageSession = null;
                 nativeReturn.hidden = true;
+                messageMenuDlg.close();
                 versionsDlg.close();
                 versionSession = null;
             }
@@ -2707,7 +2716,7 @@
             quickSwipe.disabled = !msg;
             quickSwipe.title = '查看各版本摘要并选择';
             quickSwipe.setAttribute('aria-label', `版本 ${swIdx + 1} / ${swTot}，查看版本预览`);
-            for (const [action, selector] of [['menu', '.extraMesButtonsHint'], ['edit', '.mes_edit']]) {
+            for (const [action, selector] of [['menu', '.extraMesButtons'], ['edit', '.mes_edit']]) {
                 infoDlg.querySelector(`[data-native-action="${action}"]`).disabled = !infoMessage.querySelector(selector);
             }
 
@@ -2747,6 +2756,11 @@
             const nativeAction = e.target.closest('[data-native-action]');
             if (nativeAction && infoMessage && !nativeAction.disabled) {
                 const mes = infoMessage;
+                if (nativeAction.dataset.nativeAction === 'menu') {
+                    infoDlg.close();
+                    openMessageMenu(mes);
+                    return;
+                }
                 const native = mes.querySelector(nativeAction.dataset.nativeAction === 'edit' ? '.mes_edit' : '.extraMesButtonsHint');
                 if (!native || native.matches(':disabled,[aria-disabled="true"],.disabled')) return;
                 infoDlg.close();
@@ -2772,6 +2786,46 @@
             }
 
         });
+
+        function openMessageMenu(mes) {
+            const group = mes.querySelector('.extraMesButtons');
+            const candidates = group ? [...group.querySelectorAll('button,[role="button"],.mes_button,.interactable,[title]')] : [];
+            const actions = candidates.filter(el => !el.hidden && !candidates.some(other => other !== el && other.contains(el)));
+            const list = messageMenuDlg.querySelector('.sf-message-actions');
+            list.replaceChildren();
+            const names = { mes_copy: '复制消息', mes_edit: '编辑消息', mes_delete: '删除消息', mes_translate: '翻译消息', mes_narrate: '朗读消息', mes_prompt: '查看提示词' };
+            actions.forEach((native, index) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                const raw = native.getAttribute('aria-label') || native.getAttribute('title') || native.textContent?.trim();
+                const label = raw ? new DOMParser().parseFromString(raw, 'text/html').body.textContent.trim() : '';
+                button.textContent = label || Object.entries(names).find(([cls]) => native.classList.contains(cls))?.[1] || `操作 ${index + 1}`;
+                button.disabled = native.matches(':disabled,[aria-disabled="true"],.disabled');
+                button.addEventListener('click', () => {
+                    if (!enabled || !mes.isConnected || !native.isConnected || !mes.contains(native)) { messageMenuDlg.close(); return; }
+                    if (native.matches(':disabled,[aria-disabled="true"],.disabled')) return;
+                    messageMenuDlg.close();
+                    setTimeout(() => {
+                        if (!enabled || !native.isConnected || !mes.isConnected) return;
+                        if (native.matches('.mes_edit')) {
+                            nativeMessageSession = mes;
+                            nativeReturn.hidden = false;
+                            syncNativePanels();
+                            watchNativeTools(mes, 'edit');
+                        }
+                        native.click();
+                    }, 0);
+                });
+                list.append(button);
+            });
+            if (!actions.length) {
+                const empty = document.createElement('p');
+                empty.className = 'sf-note';
+                empty.textContent = '当前消息暂无可用操作';
+                list.append(empty);
+            }
+            messageMenuDlg.showModal();
+        }
 
         function finishNativeTools() {
             nativeMessageSession = null;
@@ -2883,6 +2937,7 @@
                 if (session.msg.swipe_id !== target) throw new Error('ST 未完成切换，请稍后再试');
                 const mes = messages().find(m => Number(m.getAttribute('mesid')) === session.id);
                 if (mes) { cancelTurn(); selectMessage(mes); }
+                messageMenuDlg.close();
                 versionsDlg.close();
             } catch (error) {
                 if (valid()) setText(status, error.message || '切换失败，请重试');
@@ -3213,6 +3268,7 @@
             if (et.CHAT_CHANGED) es.on(et.CHAT_CHANGED, () => {
                 if (infoDlg.open) infoDlg.close();
                 if (dirDlg.open) dirDlg.close();
+                messageMenuDlg.close();
                 versionsDlg.close();
                 versionSession = null;
                 nativeMessageSession = null;

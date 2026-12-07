@@ -1609,3 +1609,10 @@ html.sf-lock body.sf-reading #chat > .mes.sf-native-tools :is(#curEditTextarea, 
     text-indent: 0 !important;
     box-sizing: border-box !important;
 }
+
+/* Reader-owned menu: no host message classes or decorative pseudo-elements. */
+#sf-message-menu .sf-message-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+#sf-message-menu .sf-message-actions button { min-width:0; min-height:44px; padding:12px; border:1px solid var(--sf-border); border-radius:10px; background:var(--sf-ui-card); color:var(--sf-ui-fg); font:inherit; font-size:14px; line-height:1.5; text-align:left; overflow-wrap:anywhere; cursor:pointer; }
+#sf-message-menu .sf-message-actions button:hover { background:var(--sf-accent-soft); }
+#sf-message-menu .sf-message-actions button:focus-visible { outline:2px solid var(--sf-accent); outline-offset:2px; }
+#sf-message-menu .sf-message-actions button:disabled { opacity:.45; cursor:default; }
