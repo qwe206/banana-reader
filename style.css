@@ -1482,3 +1482,10 @@ dialog.sf-sheet { --sf-music-shadow: none; }
 html.sf-lock body.sf-reading #rightNavHolder:has(.drawer-content.openDrawer) {
     z-index: 3002 !important;
 }
+
+/* Paper fold: geometric front/back clipping, faint reverse print and cast shadow. */
+.sf-paper-back { position:absolute; inset:0; background:var(--sf-paper); transform-origin:0 0; overflow:hidden; pointer-events:none; }
+.sf-paper-ghost { opacity:0.08 !important; }
+.sf-paper-sheen { position:absolute; inset:0; pointer-events:none; }
+.sf-paper-cast { position:absolute; width:75px; transform-origin:0 50%; background:linear-gradient(90deg,rgba(0,0,0,.7),transparent); pointer-events:none; }
+.sf-paper-back[hidden], .sf-paper-cast[hidden] { display:none !important; }

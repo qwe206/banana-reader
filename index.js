@@ -107,6 +107,7 @@
         let activeIndex = 0;
         let page = 0;
         let frame = 0;
+        let exitScrollFrame = 0;
         let turning = null;
         let seeking = false;
         let wasKbOpen = false;
@@ -1614,13 +1615,20 @@
             if (charCountCache.has(mes)) return charCountCache.get(mes);
             const text = getMesText(mes);
             if (!text) return 0;
-            let raw = text.textContent || '';
-            if (text.querySelector('style, script')) {
-                const clone = text.cloneNode(true);
-                clone.querySelectorAll('style, script').forEach(n => n.remove());
-                raw = clone.textContent || '';
-            }
-            const cnt = raw.replace(/\s+/g, '').length;
+            // Count rendered prose, not source code, hidden payloads or widgets.
+            const excluded = 'script,style,template,noscript,pre,iframe,details,button,input,textarea,select,svg,canvas,nav,[hidden],[aria-hidden="true"],.mes_reasoning,.mes_reasoning_details,.mes_reasoning_content,.mes_buttons,.extraMesButtons';
+            let cnt = 0;
+            const visit = node => {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    cnt += Array.from((node.nodeValue || '').replace(/\s+/g, '')).length;
+                    return;
+                }
+                if (node.nodeType !== Node.ELEMENT_NODE || node.matches(excluded)) return;
+                const style = getComputedStyle(node);
+                if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' || Number(style.opacity) === 0) return;
+                for (const child of node.childNodes) visit(child);
+            };
+            visit(text);
             charCountCache.set(mes, cnt);
             return cnt;
         }
@@ -1694,6 +1702,10 @@
                         m.classList.remove('sf-preload');
                     }
                 }
+                // Neighbor classes can mutate the previously observed page.
+                // Consume those records before scheduling, otherwise its queued
+                // observer callback cancels the newly scheduled warmup.
+                if (snapshotContentObserver.takeRecords().length || snapshotThemeObserver.takeRecords().length) invalidateSnapshot();
                 scheduleSnapshotWarmup();
             }, 320);
         }
@@ -2115,33 +2127,60 @@
             const h = before.layer.clientHeight || chat.clientHeight || window.innerHeight;
 
             if (mode === 'curl') {
-                const mask = document.createElement('div');
-                mask.className = 'sf-curl-mask';
-                before.leaf.before(mask);
-                mask.append(before.leaf);
-
-                const fold = document.createElement('div');
-                fold.className = 'sf-curl-fold';
-                fold.innerHTML = '<div class="sf-curl-back-shadow"></div><div class="sf-curl-flap"></div><div class="sf-curl-shadow"></div>';
-                before.layer.append(fold);
-                const [backShadow, flap, castShadow] = fold.children;
-                const maxFlap = Math.min(180, w * 0.34);
-
-                paint = eased => {
-                    const c = Math.max(0, Math.min(1, eased));
-                    const x = w * (dir > 0 ? 1 - c : c);
-                    const shift = dir > 0 ? x - w : x;
-                    mask.style.transform = `translate3d(${shift.toFixed(2)}px,0,0)`;
-                    before.leaf.style.transform = `translate3d(${(-shift).toFixed(2)}px,0,0)`;
+                // Fold geometry inspired by miko0523/paper-book-reader (MIT).
+                // See THIRD_PARTY_NOTICES.txt. Only detached snapshots are folded.
+                const back = document.createElement('div');
+                back.className = 'sf-paper-back';
+                const ghost = before.leaf.cloneNode(true);
+                sanitizeCloneTree(ghost, true);
+                ghost.classList.add('sf-paper-ghost');
+                const sheen = document.createElement('div');
+                sheen.className = 'sf-paper-sheen';
+                back.append(ghost, sheen);
+                const shadow = document.createElement('div');
+                shadow.className = 'sf-paper-cast';
+                before.layer.prepend(shadow);
+                before.layer.append(back);
+                let lift = 0;
+                const topCorner = interactive && drag && drag.y < chat.getBoundingClientRect().top + h / 2;
+                const cy = topCorner ? 0 : h;
+                const cx = dir > 0 ? w : 0;
+                const clip = (mx, my, nx, ny, sign) => {
+                    const corners = [[0, 0], [w, 0], [w, h], [0, h]], points = [];
+                    for (let i = 0; i < 4; i++) {
+                        const a = corners[i], b = corners[(i + 1) % 4];
+                        const da = sign * ((a[0] - mx) * nx + (a[1] - my) * ny);
+                        const db = sign * ((b[0] - mx) * nx + (b[1] - my) * ny);
+                        if (da >= 0) points.push(a);
+                        if ((da < 0) !== (db < 0)) {
+                            const t = da / (da - db);
+                            points.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+                        }
+                    }
+                    return points.length ? `polygon(${points.map(p => `${p[0].toFixed(2)}px ${p[1].toFixed(2)}px`).join(',')})` : 'polygon(0 0,0 0,0 0)';
+                };
+                paint = (progress, dy) => {
+                    if (Number.isFinite(dy)) lift = Math.min(h * 0.42, Math.max(0, topCorner ? dy : -dy));
+                    const c = Math.max(0, Math.min(1, progress));
                     const arch = Math.sin(Math.PI * c);
-                    fold.style.opacity = c <= 0.002 || c >= 0.998 ? '0' : '1';
-                    fold.style.transform = `translate3d(${x.toFixed(2)}px,0,0)`;
-                    const flapW = Math.max(2, Math.min(x, w - x, maxFlap * Math.pow(arch, 0.75)));
-                    flap.style.transform = `scaleX(${(flapW / 100).toFixed(4)})`;
-                    backShadow.style.transform = `translate3d(${(-flapW).toFixed(2)}px,0,0)`;
-                    const shade = Math.min(1, arch * 1.35).toFixed(3);
-                    backShadow.style.opacity = shade;
-                    castShadow.style.opacity = shade;
+                    if (c < 0.0001 || c > 0.9999) {
+                        before.leaf.style.clipPath = c < 0.5 ? 'none' : 'polygon(0 0,0 0,0 0)';
+                        back.hidden = shadow.hidden = true;
+                        return;
+                    }
+                    back.hidden = shadow.hidden = false;
+                    const px = cx - dir * 2 * w * c;
+                    const py = cy + (topCorner ? 1 : -1) * (lift + Math.min(80, h * 0.12)) * arch;
+                    const length = Math.hypot(px - cx, py - cy);
+                    const nx = (px - cx) / length, ny = (py - cy) / length;
+                    const mx = (cx + px) / 2, my = (cy + py) / 2;
+                    const dot = mx * nx + my * ny;
+                    before.leaf.style.clipPath = clip(mx, my, nx, ny, 1);
+                    back.style.clipPath = clip(mx, my, nx, ny, -1);
+                    back.style.transform = `matrix(${1 - 2 * nx * nx},${-2 * nx * ny},${-2 * nx * ny},${1 - 2 * ny * ny},${2 * dot * nx},${2 * dot * ny})`;
+                    const angle = Math.atan2(ny, nx) * 180 / Math.PI;
+                    shadow.style.cssText = `left:${mx}px;top:${my}px;height:${Math.hypot(w,h)*2}px;transform:translateY(-50%) rotate(${angle}deg);opacity:${arch * 0.45};`;
+                    sheen.style.background = `linear-gradient(${angle + 90}deg,rgba(0,0,0,.19),rgba(255,255,255,.23) 40%,transparent 76%)`;
                 };
             } else {
                 const vertical = mode === 'vertical';
@@ -2252,6 +2291,8 @@
         const schedule = () => { if (enabled && !frame) frame = requestAnimationFrame(sync); };
 
         function setEnabled(val) {
+            cancelAnimationFrame(exitScrollFrame);
+            exitScrollFrame = 0;
             if (appearanceFrame) { saveSettings(); applyAppearance(); }
             cancelTurn();
             enabled = !!val;
@@ -2294,6 +2335,19 @@
                 resetChatTransform();
                 clearReadingMarks();
                 syncStatusBarColor(false);
+                // Reading mode has no vertical chat scroll. Restore the latest
+                // message after normal layout returns, not the old zero offset.
+                const scrollToLatest = () => {
+                    if (!enabled && chat.isConnected) chat.scrollTo({ top: chat.scrollHeight, behavior: 'instant' });
+                };
+                scrollToLatest();
+                exitScrollFrame = requestAnimationFrame(() => {
+                    scrollToLatest();
+                    exitScrollFrame = requestAnimationFrame(() => {
+                        exitScrollFrame = 0;
+                        scrollToLatest();
+                    });
+                });
             }
             syncNativePanels();
             syncSettingsUI();
@@ -2478,8 +2532,13 @@
                             settings.backgroundId = remain[0]?.id || null;
                             settings.backgroundEnabled = false;
                         }
-                        saveSettings(); applyAppearance(); renderBgGrid();
-                    } finally { bgBusy = false; }
+                        saveSettings(); applyAppearance();
+                    } catch (err) {
+                        showToast(err.message || '背景删除失败，请重试');
+                    } finally {
+                        bgBusy = false;
+                        renderBgGrid();
+                    }
                 });
                 tile.append(del);
                 grid.append(tile);
@@ -3010,7 +3069,7 @@
                 drag.lastX = e.clientX; drag.lastTime = now;
             }
             drag.val = Math.max(0, Math.min(1, -dx * drag.dir / drag.width));
-            turning?.dragTo?.(drag.val);
+            turning?.dragTo?.(drag.val, dy);
             if (e.cancelable) e.preventDefault();
         });
 
@@ -3081,8 +3140,14 @@
             for (const m of mutations) {
                 const t = m.target.nodeType === 1 ? m.target : m.target.parentElement;
                 if (!t || header.contains(t) || footer.contains(t)) continue;
-                hasContentChange = true;
                 const mes = t.closest?.('.mes[mesid]');
+                if (m.type === 'attributes') {
+                    const body = getMesText(mes);
+                    // Reader layout writes its own root styles/classes. Ignore
+                    // those so counting never creates a layout/observer loop.
+                    if (!body || t === body || !body.contains(t)) continue;
+                }
+                hasContentChange = true;
                 if (mes) {
                     charCountCache.delete(mes);
                     flowChecked.delete(mes);
@@ -3095,7 +3160,7 @@
                 else updateLoadBtn();
             }
             if (enabled && !turning && !document.body.classList.contains('sf-kb-open')) schedule();
-        }).observe(chat, { childList: true, subtree: true, characterData: true });
+        }).observe(chat, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'aria-hidden', 'open', 'style', 'class'] });
 
         window.addEventListener('resize', () => { positionFab(); schedVP(); if (enabled && !isBotOpen() && !lockedSheldH) { cancelTurn(); schedule(); } }, { passive: true });
         window.visualViewport?.addEventListener('resize', () => { positionFab(); schedVP(); }, { passive: true });
