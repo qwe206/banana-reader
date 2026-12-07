@@ -185,7 +185,7 @@ body.sf-reading .sf-chat-clone > .sf-footer-clone {
 }
 
 /* ---- 正文楼层原地分栏 + 邻章预渲染 ---- */
-body.sf-reading :is(#chat, .sf-chat-clone) > .mes:is(.sf-active, .sf-preload) {
+body.sf-reading :is(#chat, .sf-chat-clone) > .mes:is(.sf-active, .sf-preload):not(.sf-native-tools) {
     grid-row: 2 !important;
     grid-column: 1 !important;
     display: block !important;
@@ -213,15 +213,15 @@ body.sf-reading #chat > .mes.sf-preload {
     user-select: none !important;
 }
 
-body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload)::before,
-body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload)::after,
-body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block::before,
-body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block::after {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload):not(.sf-native-tools)::before,
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload):not(.sf-native-tools)::after,
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload):not(.sf-native-tools) .mes_block::before,
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload):not(.sf-native-tools) .mes_block::after {
     display: none !important;
 }
 
-body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) > :not(.mes_block),
-body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block > :not(.mes_text) {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload):not(.sf-native-tools) > :not(.mes_block),
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload):not(.sf-native-tools) .mes_block > :not(.mes_text) {
     display: none !important;
 }
 
@@ -229,7 +229,7 @@ body.sf-reading :is(.mes_reasoning_details, .mes_reasoning_header, .mes_reasonin
     display: none !important;
 }
 
-body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload):not(.sf-native-tools) .mes_block {
     display: block !important;
     width: var(--sf-vp-w, 100%) !important;
     height: 100% !important;
@@ -245,7 +245,7 @@ body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes
     box-sizing: border-box !important;
 }
 
-body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_block > .mes_text {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload):not(.sf-native-tools) .mes_block > .mes_text {
     display: block !important;
     position: static !important;
     width: 100% !important;
@@ -271,7 +271,7 @@ body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes
     overflow-wrap: anywhere !important;
 }
 
-body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload) .mes_text > p {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload):not(.sf-native-tools) .mes_text > p {
     margin: 0 0 var(--sf-para-gap, 0.95em) 0 !important;
     padding-left: 2px !important;
     padding-right: 2px !important;
@@ -1489,3 +1489,44 @@ html.sf-lock body.sf-reading #rightNavHolder:has(.drawer-content.openDrawer) {
 .sf-paper-sheen { position:absolute; inset:0; pointer-events:none; }
 .sf-paper-cast { position:absolute; width:75px; transform-origin:0 50%; background:linear-gradient(90deg,rgba(0,0,0,.7),transparent); pointer-events:none; }
 .sf-paper-back[hidden], .sf-paper-cast[hidden] { display:none !important; }
+
+/* Original ST message controls stay attached to their message and handlers. */
+html.sf-lock body.sf-reading #chat > .mes.sf-native-tools {
+    display: block !important;
+    position: fixed !important;
+    inset: 7dvh 12px 70px !important;
+    width: min(760px, calc(100% - 24px)) !important;
+    height: auto !important;
+    max-height: 80dvh !important;
+    margin: 0 auto !important;
+    padding: 16px !important;
+    overflow: auto !important;
+    box-sizing: border-box !important;
+    z-index: 10050 !important;
+    border: 1px solid var(--sf-border) !important;
+    border-radius: 12px !important;
+    background: var(--sf-ui-bg) !important;
+    color: var(--sf-ui-fg) !important;
+    box-shadow: 0 12px 40px rgba(0,0,0,.3) !important;
+}
+body.sf-reading #chat > .mes.sf-native-tools .mes_block {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+}
+body.sf-reading #chat > .mes.sf-native-tools :is(#curEditTextarea, .edit_textarea) {
+    width: 100% !important;
+    min-height: 40dvh !important;
+    max-height: 60dvh !important;
+    box-sizing: border-box !important;
+}
+
+/* A message menu exposes tools, not a second full-height copy of the message. */
+body.sf-reading #chat > .mes.sf-native-tools .mes_text:not(:has(#curEditTextarea, .edit_textarea)) {
+    display: none !important;
+}
+html.sf-lock body.sf-reading #chat > .mes.sf-native-tools:not(:has(#curEditTextarea, .edit_textarea)) {
+    bottom: auto !important;
+    max-height: 50dvh !important;
+}

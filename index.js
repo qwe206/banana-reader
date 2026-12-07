@@ -103,6 +103,8 @@
         let enabled = false;
         let nativePanelSuspended = false;
         let nativeMessageSession = null;
+        let nativeToolsObserver = null;
+        let nativeToolsTimer = 0;
         let active = null;
         let activeIndex = 0;
         let page = 0;
@@ -1358,7 +1360,7 @@
         const nativeReturn = document.createElement('button');
         nativeReturn.id = 'sf-native-return';
         nativeReturn.type = 'button';
-        nativeReturn.textContent = '返回阅读';
+        nativeReturn.textContent = '关闭消息工具';
         nativeReturn.hidden = true;
         document.body.appendChild(nativeReturn);
 
@@ -1392,10 +1394,19 @@
         const isTopOpen = () => document.body.classList.contains('sf-top-open');
         const isBotOpen = () => document.body.classList.contains('sf-bot-open');
 
-        // Only explicit message-menu/edit sessions need the normal chat layout.
-        // Top drawers remain overlays and must never toggle reading mode.
+        // Suspend pagination only; native controls stay on the original message
+        // in an overlay, without removing the reader's root layout or theme.
         function syncNativePanels() {
+            if (!nativeMessageSession || !enabled) {
+                nativeToolsObserver?.disconnect();
+                nativeToolsObserver = null;
+                clearTimeout(nativeToolsTimer);
+            }
+            for (const mes of chat.querySelectorAll('.sf-native-tools')) {
+                if (!enabled || mes !== nativeMessageSession) mes.classList.remove('sf-native-tools');
+            }
             const suspend = enabled && !!nativeMessageSession;
+            if (suspend && !nativeMessageSession.classList.contains('sf-native-tools')) nativeMessageSession.classList.add('sf-native-tools');
             if (suspend === nativePanelSuspended) return;
             nativePanelSuspended = suspend;
             if (suspend) {
@@ -1403,17 +1414,11 @@
                 cancelAnimationFrame(frame);
                 frame = 0;
                 activeResizeObs?.disconnect();
-                snapshotThemeObserver.disconnect();
-                lockSheldHeight(false);
-                clearFormInline();
-                document.documentElement.classList.remove('sf-lock');
-                document.body.classList.remove('sf-reading');
-                syncStatusBarColor(false);
+                const viewport = getViewport(nativeMessageSession);
+                if (viewport) viewport.scrollLeft = 0;
             } else if (enabled) {
                 document.documentElement.classList.add('sf-lock');
                 document.body.classList.add('sf-reading');
-                syncStatusBarColor(true);
-                observeSnapshotTheme();
                 watchActiveSize();
                 schedule();
             }
@@ -2748,11 +2753,14 @@
                 nativeMessageSession = mes;
                 nativeReturn.hidden = false;
                 syncNativePanels();
-                mes.scrollIntoView({ block: 'center', behavior: 'instant' });
+
                 // Defer past the opening click so ST's outside-click handler
                 // does not immediately dismiss the native message menu.
                 setTimeout(() => {
-                    if (enabled && nativeMessageSession === mes && native.isConnected) native.click();
+                    if (enabled && nativeMessageSession === mes && native.isConnected) {
+                        watchNativeTools(mes, nativeAction.dataset.nativeAction);
+                        native.click();
+                    } else if (nativeMessageSession === mes) finishNativeTools();
                 }, 0);
                 return;
             }
@@ -2765,14 +2773,39 @@
 
         });
 
-        nativeReturn.addEventListener('click', () => {
-            if (chat.querySelector('#curEditTextarea, .edit_textarea')) {
-                showToast('请先保存或取消消息编辑');
-                return;
-            }
+        function finishNativeTools() {
             nativeMessageSession = null;
             nativeReturn.hidden = true;
             syncNativePanels();
+        }
+        function watchNativeTools(mes, action) {
+            nativeToolsObserver?.disconnect();
+            clearTimeout(nativeToolsTimer);
+            let sawEditor = false, sawMenu = false;
+            const visible = el => el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+            const check = (deadline = false) => {
+                if (nativeMessageSession !== mes) return;
+                if (!enabled || !mes.isConnected) { finishNativeTools(); return; }
+                const editor = mes.querySelector('#curEditTextarea, .edit_textarea');
+                const hasEditor = !!editor;
+                const hasMenu = visible(mes.querySelector('.extraMesButtons'));
+                if (hasEditor) sawEditor = true;
+                if (hasMenu) sawMenu = true;
+                if (sawEditor && !hasEditor) { finishNativeTools(); return; }
+                if (!hasEditor && action === 'menu' && sawMenu && !hasMenu) { finishNativeTools(); return; }
+                if (deadline && !hasEditor && !hasMenu) finishNativeTools();
+            };
+            nativeToolsObserver = new MutationObserver(() => check());
+            nativeToolsObserver.observe(chat, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+            // A disabled/refused host action must not leave pagination suspended.
+            nativeToolsTimer = setTimeout(() => check(true), 1500);
+        }
+        nativeReturn.addEventListener('click', () => {
+            if (nativeMessageSession?.querySelector('#curEditTextarea, .edit_textarea')) {
+                showToast('请先保存或取消消息编辑');
+                return;
+            }
+            finishNativeTools();
         });
 
         function versionPreview(raw) {
@@ -3041,7 +3074,7 @@
         }, { passive: false });
 
         chat.addEventListener('pointerdown', e => {
-            if (!enabled || turning || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+            if (!enabled || nativePanelSuspended || turning || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
             if (isTopOpen() || isBotOpen() || Date.now() - lastBarCloseTime < 60) return;
             if (e.target.closest(INTERACTIVE) || e.target.closest('#sf-info-btn')) return;
             const rect = chat.getBoundingClientRect();
@@ -3092,7 +3125,7 @@
         chat.addEventListener('pointercancel', endDrag);
 
         chat.addEventListener('click', e => {
-            if (!enabled || performance.now() < suppressTapUntil || e.target.closest('#sf-info-btn')) return;
+            if (!enabled || nativePanelSuspended || performance.now() < suppressTapUntil || e.target.closest('#sf-info-btn')) return;
             if (e.target.closest(INTERACTIVE) || window.getSelection?.()?.toString()) {
                 if (e.target.closest('summary, details')) setTimeout(() => enabled && layout(), 50);
                 return;
@@ -3127,6 +3160,10 @@
 
         document.addEventListener('keydown', e => {
             if (!enabled || document.querySelector('dialog.sf-sheet[open]')) return;
+            if (nativeMessageSession) {
+                if (e.key === 'Escape') { e.preventDefault(); nativeReturn.click(); }
+                return;
+            }
             if (e.target.closest('input,textarea,select,[contenteditable="true"],dialog,.popup') || e.ctrlKey || e.altKey || e.metaKey) return;
             if (e.key === 'Escape') {
                 if (isTopOpen() || isBotOpen()) closeBars();
