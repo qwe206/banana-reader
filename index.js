@@ -2142,8 +2142,10 @@
                 before.layer.prepend(shadow);
                 before.layer.append(back);
                 let lift = 0;
-                const topCorner = interactive && drag && drag.y < chat.getBoundingClientRect().top + h / 2;
-                const cy = topCorner ? 0 : h;
+                // Anchor the fold at the actual touch height, not a book corner.
+                const cy = interactive && drag
+                    ? Math.max(0, Math.min(h, drag.y - chat.getBoundingClientRect().top))
+                    : h / 2;
                 const cx = dir > 0 ? w : 0;
                 const clip = (mx, my, nx, ny, sign) => {
                     const corners = [[0, 0], [w, 0], [w, h], [0, h]], points = [];
@@ -2160,7 +2162,7 @@
                     return points.length ? `polygon(${points.map(p => `${p[0].toFixed(2)}px ${p[1].toFixed(2)}px`).join(',')})` : 'polygon(0 0,0 0,0 0)';
                 };
                 paint = (progress, dy) => {
-                    if (Number.isFinite(dy)) lift = Math.min(h * 0.42, Math.max(0, topCorner ? dy : -dy));
+                    if (Number.isFinite(dy)) lift = Math.max(-h * 0.65, Math.min(h * 0.65, dy));
                     const c = Math.max(0, Math.min(1, progress));
                     const arch = Math.sin(Math.PI * c);
                     if (c < 0.0001 || c > 0.9999) {
@@ -2170,7 +2172,9 @@
                     }
                     back.hidden = shadow.hidden = false;
                     const px = cx - dir * 2 * w * c;
-                    const py = cy + (topCorner ? 1 : -1) * (lift + Math.min(80, h * 0.12)) * arch;
+                    // Signed vertical motion lets the same drag bend upward, flatten,
+                    // then bend downward. The endpoint envelope settles the sheet.
+                    const py = cy + lift * arch;
                     const length = Math.hypot(px - cx, py - cy);
                     const nx = (px - cx) / length, ny = (py - cy) / length;
                     const mx = (cx + px) / 2, my = (cy + py) / 2;
