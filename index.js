@@ -2787,6 +2787,46 @@
 
         });
 
+        function copyMessageIcon(native) {
+            const wrapper = document.createElement('span');
+            wrapper.className = 'sf-message-action-icon';
+            wrapper.setAttribute('aria-hidden', 'true');
+            // Copy only visual icon classes, never message action classes/IDs:
+            // delegated ST handlers must run on the original button exactly once.
+            const fontIcon = [native, ...native.querySelectorAll('[class]')].find(el =>
+                [...el.classList].some(cls => /^fa-/.test(cls)));
+            if (fontIcon) {
+                const icon = document.createElement('i');
+                icon.className = [...fontIcon.classList].filter(cls => /^(?:fa|fas|far|fab|fal|fad|fat)$|^fa-/.test(cls)).join(' ');
+                wrapper.append(icon);
+            } else {
+                const svg = native.matches('svg') ? native : native.querySelector('svg');
+                if (svg) {
+                    const icon = svg.cloneNode(true);
+                    icon.querySelectorAll('script,foreignObject,a,animate,set').forEach(el => el.remove());
+                    for (const el of [icon, ...icon.querySelectorAll('*')]) {
+                        for (const attr of [...el.attributes]) {
+                            if (/^on/i.test(attr.name) || ['id', 'class', 'style', 'tabindex', 'href', 'xlink:href'].includes(attr.name)) el.removeAttribute(attr.name);
+                        }
+                    }
+                    icon.setAttribute('focusable', 'false');
+                    wrapper.append(icon);
+                } else {
+                    // Theme-defined glyphs can live directly on the native control.
+                    const pseudo = getComputedStyle(native, '::before');
+                    const content = pseudo.content;
+                    if (content && content !== 'none' && content !== 'normal' && /^['"]/.test(content)) {
+                        const glyph = document.createElement('span');
+                        glyph.textContent = content.slice(1, -1);
+                        glyph.style.fontFamily = pseudo.fontFamily;
+                        glyph.style.fontWeight = pseudo.fontWeight;
+                        wrapper.append(glyph);
+                    }
+                }
+            }
+            return wrapper.childNodes.length ? wrapper : null;
+        }
+
         function openMessageMenu(mes) {
             const group = mes.querySelector('.extraMesButtons');
             const candidates = group ? [...group.querySelectorAll('button,[role="button"],.mes_button,.interactable,[title]')] : [];
@@ -2799,7 +2839,12 @@
                 button.type = 'button';
                 const raw = native.getAttribute('aria-label') || native.getAttribute('title') || native.textContent?.trim();
                 const label = raw ? new DOMParser().parseFromString(raw, 'text/html').body.textContent.trim() : '';
-                button.textContent = label || Object.entries(names).find(([cls]) => native.classList.contains(cls))?.[1] || `操作 ${index + 1}`;
+                const text = document.createElement('span');
+                text.className = 'sf-message-action-label';
+                text.textContent = label || Object.entries(names).find(([cls]) => native.classList.contains(cls))?.[1] || `操作 ${index + 1}`;
+                const icon = copyMessageIcon(native);
+                if (icon) button.append(icon);
+                button.append(text);
                 button.disabled = native.matches(':disabled,[aria-disabled="true"],.disabled');
                 button.addEventListener('click', () => {
                     if (!enabled || !mes.isConnected || !native.isConnected || !mes.contains(native)) { messageMenuDlg.close(); return; }
