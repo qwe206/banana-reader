@@ -2761,21 +2761,7 @@
                     openMessageMenu(mes);
                     return;
                 }
-                const native = mes.querySelector(nativeAction.dataset.nativeAction === 'edit' ? '.mes_edit' : '.extraMesButtonsHint');
-                if (!native || native.matches(':disabled,[aria-disabled="true"],.disabled')) return;
-                infoDlg.close();
-                nativeMessageSession = mes;
-                nativeReturn.hidden = false;
-                syncNativePanels();
-
-                // Defer past the opening click so ST's outside-click handler
-                // does not immediately dismiss the native message menu.
-                setTimeout(() => {
-                    if (enabled && nativeMessageSession === mes && native.isConnected) {
-                        watchNativeTools(mes, nativeAction.dataset.nativeAction);
-                        native.click();
-                    } else if (nativeMessageSession === mes) finishNativeTools();
-                }, 0);
+                openNativeEditor(mes);
                 return;
             }
             const sw = e.target.closest('[data-sw]');
@@ -2786,6 +2772,33 @@
             }
 
         });
+
+        function openNativeEditor(mes) {
+            const native = mes?.querySelector('.mes_edit');
+            if (!mes?.isConnected || !native || native.matches(':disabled,[aria-disabled="true"],.disabled')) return;
+            if (chat.querySelector('#curEditTextarea, .edit_textarea')) {
+                showToast('请先保存或取消当前消息编辑');
+                return;
+            }
+            infoDlg.close();
+            dirDlg.close();
+            messageMenuDlg.close();
+            cancelTurn();
+            if (nativeMessageSession) finishNativeTools();
+            if (!enabled) setEnabled(true);
+            closeBars();
+            // Select only when moving to a different floor; preserve current page otherwise.
+            if (active !== mes) selectMessage(mes, false);
+            nativeMessageSession = mes;
+            nativeReturn.hidden = false;
+            syncNativePanels();
+            setTimeout(() => {
+                if (enabled && nativeMessageSession === mes && native.isConnected) {
+                    watchNativeTools(mes, 'edit');
+                    native.click();
+                } else if (nativeMessageSession === mes) finishNativeTools();
+            }, 0);
+        }
 
         function copyMessageIcon(native) {
             const wrapper = document.createElement('span');
@@ -3023,7 +3036,20 @@
                     closeBars();
                     selectMessage(mes, false);
                 });
-                return btn;
+                const row = document.createElement('div');
+                row.className = 'sf-dir-row';
+                const edit = document.createElement('button');
+                edit.type = 'button';
+                edit.className = 'sf-dir-edit';
+                edit.dataset.editMessage = mes.getAttribute('mesid');
+                edit.title = `编辑第 ${chapNum} 章消息`;
+                edit.setAttribute('aria-label', edit.title);
+                const nativeEdit = mes.querySelector('.mes_edit');
+                edit.disabled = !nativeEdit || nativeEdit.matches(':disabled,[aria-disabled="true"],.disabled');
+                edit.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5L8 21H3v-5Z M13 6l5 5"/></svg>';
+                edit.addEventListener('click', () => openNativeEditor(mes));
+                row.append(btn, edit);
+                return row;
             }));
             dirSig = list.map(m => m.getAttribute('mesid')).join(',');
             updateLoadBtn();
