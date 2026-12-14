@@ -297,6 +297,32 @@ body.sf-reading :is(#chat, .sf-chat-clone) .mes_text .sf-flow-wrap {
     break-inside: auto !important;
 }
 
+/* Keep expandable content together in one column. Only overflow scrolls. */
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:not(.sf-native-tools) .mes_text
+    :is(details[open], pre, iframe, .sf-expand-panel) {
+    box-sizing: border-box !important;
+    max-height: var(--sf-block-limit, 88dvh) !important;
+    min-height: 0 !important;
+    break-inside: avoid !important;
+    overflow-y: auto !important;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y pinch-zoom;
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+}
+body.sf-reading #chat .mes_text :is(details[open], pre, .sf-expand-panel)[data-sf-scrolling] {
+    scrollbar-color: var(--sf-ui-muted) transparent;
+}
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:not(.sf-native-tools) .mes_text iframe {
+    display: block;
+}
+/* A code listing inside a disclosure shares its parent's scroll area. */
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:not(.sf-native-tools) .mes_text
+    :is(details[open], .sf-expand-panel) :is(pre, details[open]) {
+    max-height: none !important;
+    overflow-y: visible !important;
+}
+
 /* ---- 翻页动画遮罩层 ---- */
 .sf-turn-layer {
     position: absolute !important;

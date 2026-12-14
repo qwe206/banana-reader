@@ -1596,6 +1596,38 @@
         let flowChecked = new WeakSet();
         let charCountCache = new WeakMap();
         const observedSizes = new WeakMap();
+        const localScrollers = 'details, pre, .sf-expand-panel';
+        const scrollBlocks = localScrollers + ', iframe';
+        const scrollTimers = new WeakMap();
+        chat.addEventListener('scroll', e => {
+            const el = e.target;
+            if (!enabled || !el.matches?.(scrollBlocks) || !active?.contains(el)) return;
+            if (!el.hasAttribute('data-sf-scrolling')) el.setAttribute('data-sf-scrolling', '');
+            clearTimeout(scrollTimers.get(el));
+            scrollTimers.set(el, setTimeout(() => el.removeAttribute('data-sf-scrolling'), 750));
+        }, true);
+        // Follow a disclosure across columns only if it was visible before resizing.
+        const visibleBlocks = new Map();
+        function followResizedBlock(text, viewport, stride) {
+            const left = viewport.getBoundingClientRect().left;
+            const positions = [];
+            let followed = false;
+            for (const block of text.querySelectorAll(scrollBlocks)) {
+                const rect = block.getBoundingClientRect();
+                if (!rect.height || !rect.width) continue;
+                const column = Math.floor((rect.left - left + viewport.scrollLeft + 20) / stride);
+                const previous = visibleBlocks.get(block);
+                if (!followed && previous && Math.abs(previous - rect.height) > 1) {
+                    page = column;
+                    followed = true;
+                }
+                positions.push({ block, column, height: rect.height });
+            }
+            visibleBlocks.clear();
+            for (const { block, column, height } of positions) {
+                if (column === page) visibleBlocks.set(block, height);
+            }
+        }
         const activeResizeObs = typeof ResizeObserver !== 'undefined'
             ? new ResizeObserver(entries => {
                 if (!enabled || turning) return;
@@ -1617,7 +1649,7 @@
             if (!enabled || !active) return;
             const text = getMesText(active);
             if (!text) return;
-            for (const el of [text, ...text.querySelectorAll('iframe')]) {
+            for (const el of [text, ...text.querySelectorAll(scrollBlocks)]) {
                 const r = el.getBoundingClientRect();
                 observedSizes.set(el, [Math.round(r.width), Math.round(r.height)]);
                 activeResizeObs.observe(el);
@@ -1660,12 +1692,21 @@
                 const colStr = `${colW}px`;
                 if (v.style.getPropertyValue('--sf-vp-w') !== colStr) v.style.setProperty('--sf-vp-w', colStr);
                 if (text.style.getPropertyValue('--sf-col-w') !== colStr) text.style.setProperty('--sf-col-w', colStr);
+                const limit = Math.max(1, Math.floor(v.clientHeight * 0.96)) + 'px';
+                if (text.style.getPropertyValue('--sf-block-limit') !== limit) text.style.setProperty('--sf-block-limit', limit);
                 if (!flowChecked.has(mes)) {
                     const vpH = v.clientHeight || 0;
                     if (vpH > 120) {
                         flowChecked.add(mes);
+                        for (const toggle of text.querySelectorAll('[aria-expanded][aria-controls]')) {
+                            const panel = document.getElementById(toggle.getAttribute('aria-controls'));
+                            if (panel && panel !== text && text.contains(panel) && !panel.classList.contains('sf-expand-panel')) {
+                                panel.classList.remove('sf-flow-wrap');
+                                panel.classList.add('sf-expand-panel');
+                            }
+                        }
                         for (const el of text.querySelectorAll('div, section, article, blockquote')) {
-                            if (el.classList.contains('sf-flow-wrap')) continue;
+                            if (el.classList.contains('sf-flow-wrap') || el.closest(scrollBlocks)) continue;
                             if (el.scrollHeight > vpH * 0.96 && window.getComputedStyle(el).display === 'block') {
                                 el.classList.add('sf-flow-wrap');
                             }
@@ -1754,6 +1795,7 @@
         }
 
         function clearReadingMarks() {
+            visibleBlocks.clear();
             syncFrameGestures(null);
             invalidateSnapshot();
             snapshotContentObserver.disconnect();
@@ -1762,6 +1804,7 @@
             activeResizeObs?.disconnect();
             flowChecked = new WeakSet();
             chat.querySelectorAll('.sf-flow-wrap').forEach(el => el.classList.remove('sf-flow-wrap'));
+            chat.querySelectorAll('.sf-expand-panel').forEach(el => el.classList.remove('sf-expand-panel'));
             chat.querySelectorAll('.mes').forEach(el => {
                 el.classList.remove('sf-active', 'sf-preload');
                 const v = getViewport(el);
@@ -1771,6 +1814,7 @@
                     v.scrollLeft = 0;
                 }
                 if (t) t.style.removeProperty('--sf-col-w');
+                if (t) t.style.removeProperty('--sf-block-limit');
             });
         }
 
@@ -1782,6 +1826,8 @@
                 const colW = applyColumnsTo(active);
                 const v = getViewport(active);
                 if (v && colW > 0) {
+                    const text = getMesText(active);
+                    if (text) followResizedBlock(text, v, colW + 40);
                     const tp = totalPagesOf(active);
                     page = Math.max(0, Math.min(page, tp - 1));
                     const targetScroll = page * (colW + 40);
@@ -2052,6 +2098,15 @@
             });
         }
 
+        function copyScrollPositions(source, copy) {
+            const blocks = source.querySelectorAll(localScrollers);
+            if (!blocks.length) return;
+            const clones = copy.querySelectorAll(localScrollers);
+            blocks.forEach((block, i) => {
+                if (block.scrollTop && clones[i]) clones[i].scrollTop = block.scrollTop;
+            });
+        }
+
         function snapshot() {
             const srcVp = getViewport();
             if (!srcVp || !active) return null;
@@ -2111,6 +2166,7 @@
             leaf.append(cloneChat);
             layer.append(leaf);
             sheld.appendChild(layer);
+            copyScrollPositions(active, mClone);
             return { layer, leaf };
         }
 
@@ -2133,6 +2189,7 @@
             const before = !noAnim ? snapshot() : null;
 
             // 真实 #chat 直接切换到目标页作为底层/入场实况层，动画结束零节点切换、零重绘闪烁
+            visibleBlocks.clear();
             if (sameCh) { page += dir; layout(); }
             else { const t = list[curIdx + dir]; if (t) selectMessage(t, dir < 0); }
 
@@ -2157,6 +2214,7 @@
                 shadow.className = 'sf-paper-cast';
                 before.layer.prepend(shadow);
                 before.layer.append(back);
+                copyScrollPositions(before.leaf, ghost);
                 let lift = 0;
                 // Anchor the fold at the actual touch height, not a book corner.
                 const cy = interactive && drag
@@ -3307,7 +3365,7 @@
                 if (!doc?.head || frameBindings.has(frame)) continue;
                 const controller = new AbortController();
                 const style = doc.createElement('style');
-                style.textContent = 'html, body { touch-action: pan-y pinch-zoom; }';
+                style.textContent = 'html, body { touch-action: pan-y pinch-zoom; } html { overflow-y: auto !important; overscroll-behavior-y: contain; scrollbar-width: thin; }';
                 doc.head.append(style);
                 frameBindings.set(frame, { doc, controller, style });
                 const options = { signal: controller.signal, capture: true };
@@ -3465,7 +3523,7 @@
                 else updateLoadBtn();
             }
             if (enabled && !turning && !document.body.classList.contains('sf-kb-open')) schedule();
-        }).observe(chat, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'aria-hidden', 'open', 'style', 'class'] });
+        }).observe(chat, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'aria-hidden', 'aria-expanded', 'height', 'open', 'style', 'class'] });
 
         window.addEventListener('resize', () => { positionFab(); schedVP(); if (enabled && !isBotOpen() && !lockedSheldH) { cancelTurn(); schedule(); } }, { passive: true });
         window.visualViewport?.addEventListener('resize', () => { positionFab(); schedVP(); }, { passive: true });
