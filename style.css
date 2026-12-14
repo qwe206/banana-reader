@@ -12,6 +12,8 @@
     --sf-accent-soft: rgba(74, 93, 112, 0.14);
     --sf-border: rgba(74, 93, 112, 0.24);
     --sf-border-strong: rgba(74, 93, 112, 0.38);
+    --sf-exit-bg: rgba(185, 56, 56, 0.14);
+    --sf-exit-fg: #b93838;
 }
 
 html.sf-lock,
@@ -225,7 +227,7 @@ body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload):not(
     display: none !important;
 }
 
-body.sf-reading :is(.mes_reasoning_details, .mes_reasoning_header, .mes_reasoning_content) {
+body.sf-reading :is(#chat, .sf-chat-clone) :is(.mes_reasoning_details, .mes_reasoning_header, .mes_reasoning_content) {
     display: none !important;
 }
 
@@ -334,12 +336,6 @@ body.sf-reading :is(#chat, .sf-chat-clone) .mes:not(.sf-native-tools) .mes_text
 .sf-turn-layer.is-under {
     z-index: 2 !important;
 }
-.sf-curl-mask {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    will-change: transform;
-}
 .sf-paper-leaf {
     position: absolute;
     inset: 0;
@@ -350,51 +346,6 @@ body.sf-reading :is(#chat, .sf-chat-clone) .mes:not(.sf-native-tools) .mes_text
 }
 .sf-paper-leaf.sf-cover-leaf {
     box-shadow: 6px 0 24px rgba(0, 0, 0, 0.16);
-}
-.sf-curl-fold {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 0;
-    pointer-events: none;
-    will-change: transform, opacity;
-}
-.sf-curl-back-shadow {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    width: 32px;
-    background: linear-gradient(to left, rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.05) 48%, transparent);
-    will-change: transform, opacity;
-}
-.sf-curl-flap {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    width: 100px;
-    transform-origin: right center;
-    background-color: var(--sf-paper, #d4dae0);
-    background-image: linear-gradient(
-        to right,
-        rgba(0, 0, 0, 0.08) 0%,
-        rgba(255, 255, 255, 0.22) 26%,
-        rgba(255, 255, 255, 0.42) 58%,
-        rgba(0, 0, 0, 0.04) 86%,
-        rgba(0, 0, 0, 0.18) 100%
-    );
-    will-change: transform;
-}
-.sf-curl-shadow {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 48px;
-    background: linear-gradient(to right, rgba(0, 0, 0, 0.20), rgba(0, 0, 0, 0.06) 46%, transparent);
-    will-change: opacity;
 }
 
 /* ---- 顶栏与原生下拉面板（保留酒馆及美化自带定位、间距与圆角） ---- */
@@ -526,8 +477,6 @@ html.sf-lock body.sf-reading.sf-bot-open :is(#sheld #send_textarea, #send_textar
     box-shadow: none !important;
     min-height: 34px !important;
     resize: none !important;
-}
-html.sf-lock body.sf-reading.sf-bot-open #send_form :is(.fa-solid, i, #send_but, #mes_stop, #options_button, #extensionsMenuButton) {
 }
 
 /* ---- 底部章节进度坞 ---- */
@@ -806,7 +755,7 @@ dialog.sf-sheet *::after {
     color: var(--sf-ui-muted);
     font-size: 13px;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s ease, color 0.15s ease;
 }
 .sf-tab.active {
     background: var(--sf-accent, #4a5d70);
@@ -1210,8 +1159,11 @@ dialog.sf-sheet *::after {
 #sf-toast {
     position: fixed !important;
     left: 50% !important;
+    right: auto !important;
     top: calc(var(--sf-sat, 0px) + max(48px, var(--sf-top-space, 16px) + 32px)) !important;
     bottom: auto !important;
+    margin: 0 !important;
+    overflow: visible;
     transform: translate(-50%, -8px);
     z-index: 2147483647;
     padding: 8px 16px;
@@ -1376,7 +1328,7 @@ dialog.sf-sheet { --sf-music-shadow: none; }
 #sf-settings .sf-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); border: 0; border-radius: 999px; gap: 3px; padding: 4px; }
 #sf-settings .sf-tab { border-radius: 999px; min-height: 36px; }
 #sf-settings .sf-theme-card { border-radius: 16px; padding: 13px 12px; gap: 4px; }
-#sf-settings .sf-theme-card strong { font-family: Georgia, 'Songti SC', serif; font-size: 18px; }
+#sf-settings .sf-theme-card strong { font-family: Georgia, 'Songti SC', 'SimSun', 'Noto Serif CJK SC', serif; font-size: 18px; }
 #sf-settings .sf-color-chip { border-radius: 14px; padding: 11px 14px; }
 #sf-settings .sf-stepper { border-radius: 999px; }
 #sf-settings .sf-stepper button { border-radius: 50%; }
@@ -1395,8 +1347,23 @@ dialog.sf-sheet { --sf-music-shadow: none; }
 #sf-settings .sf-mu-lrc { overflow-wrap: anywhere; }
 #sf-settings .sf-mu-title { line-height: 1.5; }
 #sf-settings .sf-mu-row-act { min-width: 30px; min-height: 30px; }
+:is(#sf-fab, #sf-info-btn, #sf-dock .sf-dock-btn, #sf-dock input[type="range"], #sf-native-return, .sf-info-btns button, dialog.sf-sheet .sf-x-btn):focus-visible {
+    outline: 2px solid var(--sf-accent) !important;
+    outline-offset: 2px;
+}
+@media (pointer: coarse) {
+    dialog.sf-sheet .sf-x-btn { width: 36px; height: 36px; }
+    #sf-settings .sf-stepper button { min-width: 34px; min-height: 32px; }
+    #sf-settings .sf-mu-row-act { min-width: 34px; min-height: 34px; }
+    #sf-settings .sf-mu-pill-btn { min-height: 36px; }
+    #sf-settings .sf-mu-tools button { min-height: 36px; }
+    #sf-settings .sf-bg-del, #sf-settings .sf-preset-delete { width: 28px; height: 28px; }
+    #sf-info .sf-swipe-quick { min-height: 36px; padding: 6px 0; }
+}
 @media (max-width: 360px) {
     #sf-settings { padding-inline: 12px !important; }
+    #sf-settings .sf-theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #sf-settings .sf-flip-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     #sf-settings .sf-mu-card { padding: 12px; }
     #sf-settings .sf-mu-transport { gap: 3px; }
     #sf-settings .sf-mu-vol { width: 68px; }
@@ -1404,7 +1371,8 @@ dialog.sf-sheet { --sf-music-shadow: none; }
     #sf-settings .sf-sheet-head { gap: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
-    #sf-settings *, #sf-settings *::before, #sf-settings *::after { transition: none !important; animation: none !important; }
+    #sf-settings *, #sf-settings *::before, #sf-settings *::after,
+    #sf-fab, #sf-toast, #sf-dir .sf-dir-row > button { transition: none !important; animation: none !important; }
 }
 
 /* Quick switching belongs only to the reader's message information panel. */
@@ -1444,8 +1412,8 @@ dialog.sf-sheet { --sf-music-shadow: none; }
 #sf-versions .sf-dir-item:disabled { opacity: 0.6; cursor: wait; }
 #sf-native-return {
     position: fixed;
-    right: 12px;
-    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(16px + var(--sf-sab, env(safe-area-inset-bottom, 0px)));
     z-index: 10051;
     padding: 10px 16px;
     border: 1px solid var(--sf-border);
@@ -1510,10 +1478,10 @@ html.sf-lock body.sf-reading #rightNavHolder:has(.drawer-content.openDrawer) {
 }
 
 /* Paper fold: geometric front/back clipping, faint reverse print and cast shadow. */
-.sf-paper-back { position:absolute; inset:0; background:var(--sf-paper); transform-origin:0 0; overflow:hidden; pointer-events:none; }
+.sf-paper-back { position:absolute; inset:0; background:var(--sf-paper); transform-origin:0 0; overflow:hidden; pointer-events:none; will-change:transform; }
 .sf-paper-ghost { opacity:0.08 !important; }
 .sf-paper-sheen { position:absolute; inset:0; pointer-events:none; }
-.sf-paper-cast { position:absolute; width:75px; transform-origin:0 50%; background:linear-gradient(90deg,rgba(0,0,0,.7),transparent); pointer-events:none; }
+.sf-paper-cast { position:absolute; width:75px; transform-origin:0 50%; background:linear-gradient(90deg,rgba(0,0,0,.7),transparent); pointer-events:none; will-change:transform,opacity; }
 .sf-paper-back[hidden], .sf-paper-cast[hidden] { display:none !important; }
 
 /* Original ST message controls stay attached to their message and handlers. */
@@ -1638,12 +1606,10 @@ html.sf-lock body.sf-reading #chat > .mes.sf-native-tools :is(#curEditTextarea, 
 
 /* Reader-owned menu: no host message classes or decorative pseudo-elements. */
 #sf-message-menu .sf-message-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
-#sf-message-menu .sf-message-actions button { min-width:0; min-height:44px; padding:12px; border:1px solid var(--sf-border); border-radius:10px; background:var(--sf-ui-card); color:var(--sf-ui-fg); font:inherit; font-size:14px; line-height:1.5; text-align:left; overflow-wrap:anywhere; cursor:pointer; }
+#sf-message-menu .sf-message-actions button { display:flex; align-items:center; gap:10px; min-width:0; min-height:44px; padding:12px; border:1px solid var(--sf-border); border-radius:10px; background:var(--sf-ui-card); color:var(--sf-ui-fg); font:inherit; font-size:14px; line-height:1.5; text-align:left; overflow-wrap:anywhere; cursor:pointer; }
 #sf-message-menu .sf-message-actions button:hover { background:var(--sf-accent-soft); }
 #sf-message-menu .sf-message-actions button:focus-visible { outline:2px solid var(--sf-accent); outline-offset:2px; }
 #sf-message-menu .sf-message-actions button:disabled { opacity:.45; cursor:default; }
-
-#sf-message-menu .sf-message-actions button { display:flex; align-items:center; gap:10px; }
 #sf-message-menu .sf-message-action-icon { display:inline-flex; align-items:center; justify-content:center; flex:0 0 20px; width:20px; height:20px; color:var(--sf-accent); pointer-events:none; }
 #sf-message-menu .sf-message-action-icon i { position:static !important; transform:none !important; opacity:1 !important; visibility:visible !important; font-size:16px; }
 #sf-message-menu .sf-message-action-icon svg { display:block; width:18px; height:18px; }

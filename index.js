@@ -9,6 +9,8 @@
         const STORAGE_KEY = 'st_folio_reader_v1';
         const COLOR_PRESETS_KEY = 'st_folio_color_presets_v1';
         const MUSIC_KEY = 'st_folio_music_v1';
+        const PROGRESS_KEY = 'st_folio_progress_v1';
+        const MAX_PROGRESS_CHATS = 60;
         const DB_NAME = 'st_folio_reader_assets';
         const DB_STORE = 'assets';
         const MAX_BG = 6;
@@ -82,9 +84,30 @@
         ];
 
         const settings = Object.assign({}, DEFAULTS);
-        try { Object.assign(settings, JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); } catch {}
-        if (!['curl', 'cover', 'slide', 'vertical', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
+        try {
+            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+            if (saved && typeof saved === 'object' && !Array.isArray(saved)) Object.assign(settings, saved);
+        } catch {}
+        const clampNum = (v, min, max, fallback) => {
+            const n = Number(v);
+            return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+        };
+        if (!/^#[0-9a-f]{6}$/i.test(settings.paper || '')) settings.paper = DEFAULTS.paper;
+        if (!/^#[0-9a-f]{6}$/i.test(settings.ink || '')) settings.ink = DEFAULTS.ink;
         if (!/^#[0-9a-f]{6}$/i.test(settings.accent || '')) settings.accent = null;
+        settings.fontSize = clampNum(settings.fontSize, 12, 32, DEFAULTS.fontSize);
+        settings.lineHeight = +clampNum(settings.lineHeight, 1.3, 2.6, DEFAULTS.lineHeight).toFixed(1);
+        settings.paraGap = +clampNum(settings.paraGap, 0, 2, DEFAULTS.paraGap).toFixed(2);
+        settings.sideSpace = clampNum(settings.sideSpace, 12, 64, DEFAULTS.sideSpace);
+        settings.topSpace = clampNum(settings.topSpace, 4, 80, DEFAULTS.topSpace);
+        settings.bottomSpace = clampNum(settings.bottomSpace, 10, 72, DEFAULTS.bottomSpace);
+        settings.floatX = clampNum(settings.floatX, 0, 1, DEFAULTS.floatX);
+        settings.floatY = clampNum(settings.floatY, 0, 1, DEFAULTS.floatY);
+        settings.hideFloat = Boolean(settings.hideFloat);
+        settings.fastTurn = Boolean(settings.fastTurn);
+        settings.backgroundEnabled = Boolean(settings.backgroundEnabled);
+        if (settings.backgroundId !== null && typeof settings.backgroundId !== 'string') settings.backgroundId = null;
+        if (!['curl', 'cover', 'slide', 'vertical', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
 
         let colorPresets = [];
         try {
@@ -111,6 +134,7 @@
         let frame = 0;
         let exitScrollFrame = 0;
         let turning = null;
+        let dirtyDuringTurn = false;
         let seeking = false;
         let wasKbOpen = false;
         let lockedSheldH = 0;
@@ -119,6 +143,7 @@
         let origThemeColor = null;
         let vpRaf = 0;
         let toastTimer = null;
+        let toastHideTimer = null;
         let infoMessage = null;
         let infoTimer = null;
         let loadingEarlier = false;
@@ -130,6 +155,70 @@
 
         const saveSettings = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch {} };
         const messages = () => [...chat.querySelectorAll('.mes[mesid]')];
+        const styledMessages = new Set();
+
+        let progressTimer = 0;
+        let progressMap = {};
+        try {
+            const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
+            if (raw && typeof raw === 'object' && !Array.isArray(raw)) progressMap = raw;
+        } catch {}
+
+        function getCurrentChatKey() {
+            const ctx = window.SillyTavern?.getContext?.();
+            if (!ctx) return '';
+            if (ctx.chatId) return `chat:${ctx.chatId}`;
+            if (ctx.groupId != null) return `group:${ctx.groupId}:${ctx.chat_metadata?.chat_id || ''}`;
+            if (ctx.characterId != null) {
+                const ch = ctx.characters?.[ctx.characterId];
+                const name = ch?.avatar || ch?.name || ctx.name2 || ctx.characterId;
+                return `char:${name}:${ctx.chat_metadata?.chat_id || ''}`;
+            }
+            return '';
+        }
+
+        function writeProgressMap() {
+            const keys = Object.keys(progressMap);
+            if (keys.length > MAX_PROGRESS_CHATS) {
+                keys.sort((a, b) => (progressMap[a]?.ts || 0) - (progressMap[b]?.ts || 0));
+                for (const k of keys.slice(0, keys.length - MAX_PROGRESS_CHATS)) delete progressMap[k];
+            }
+            try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progressMap)); } catch {}
+        }
+
+        function flushProgress() {
+            clearTimeout(progressTimer);
+            progressTimer = 0;
+            if (!active || !active.isConnected) return;
+            const chatKey = getCurrentChatKey();
+            if (!chatKey) return;
+            const mesid = active.getAttribute('mesid');
+            if (mesid == null) return;
+            progressMap[chatKey] = { mesid: String(mesid), page: Math.max(0, Number(page) || 0), ts: Date.now() };
+            writeProgressMap();
+        }
+
+        function scheduleSaveProgress() {
+            if (!active || !active.isConnected) return;
+            const chatKey = getCurrentChatKey();
+            if (!chatKey) return;
+            const mesid = active.getAttribute('mesid');
+            if (mesid == null) return;
+            progressMap[chatKey] = { mesid: String(mesid), page: Math.max(0, Number(page) || 0), ts: Date.now() };
+            clearTimeout(progressTimer);
+            progressTimer = setTimeout(() => { progressTimer = 0; writeProgressMap(); }, 300);
+        }
+
+        function readSavedProgress(list) {
+            const chatKey = getCurrentChatKey();
+            if (!chatKey) return null;
+            const entry = progressMap[chatKey];
+            if (!entry || typeof entry.mesid !== 'string') return null;
+            const mes = list.find(m => m.getAttribute('mesid') === entry.mesid);
+            if (!mes) return null;
+            const p = Number(entry.page);
+            return { mes, page: Number.isFinite(p) && p >= 0 ? Math.floor(p) : 0 };
+        }
 
         /* ---- 动态色彩推导公式（高纯度 + 低明度衍生强调色，并支持背景图取色） ---- */
         function hexToRgb(hex) {
@@ -286,12 +375,31 @@
             if (!el) {
                 el = document.createElement('div');
                 el.id = 'sf-toast';
+                el.setAttribute('role', 'status');
+                el.setAttribute('aria-live', 'polite');
+                if (typeof el.showPopover === 'function') el.setAttribute('popover', 'manual');
                 document.body.appendChild(el);
+            }
+            clearTimeout(toastTimer);
+            clearTimeout(toastHideTimer);
+            if (typeof el.showPopover === 'function') {
+                try {
+                    if (el.matches(':popover-open')) el.hidePopover();
+                    el.showPopover();
+                } catch {}
             }
             el.textContent = msg;
             el.classList.add('show');
-            clearTimeout(toastTimer);
-            toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+            toastTimer = setTimeout(() => {
+                el.classList.remove('show');
+                if (typeof el.hidePopover === 'function') {
+                    toastHideTimer = setTimeout(() => {
+                        if (!el.classList.contains('show')) {
+                            try { if (el.matches(':popover-open')) el.hidePopover(); } catch {}
+                        }
+                    }, 200);
+                }
+            }, 1800);
         }
 
         const ROOT_LOCK_PROPS = [
@@ -363,13 +471,24 @@
         function openDB() {
             if (dbPromise) return dbPromise;
             dbPromise = new Promise((resolve, reject) => {
-                if (!window.indexedDB) return reject(new Error('No IDB'));
+                if (!window.indexedDB) {
+                    dbPromise = null;
+                    return reject(new Error('No IDB'));
+                }
                 const req = indexedDB.open(DB_NAME, 1);
                 req.onupgradeneeded = () => {
                     if (!req.result.objectStoreNames.contains(DB_STORE)) req.result.createObjectStore(DB_STORE);
                 };
-                req.onsuccess = () => resolve(req.result);
-                req.onerror = () => reject(req.error);
+                req.onsuccess = () => {
+                    const db = req.result;
+                    db.onclose = () => { dbPromise = null; };
+                    db.onversionchange = () => { db.close(); dbPromise = null; };
+                    resolve(db);
+                };
+                req.onerror = () => {
+                    dbPromise = null;
+                    reject(req.error);
+                };
             });
             return dbPromise;
         }
@@ -426,7 +545,7 @@
                 <span id="sf-dock-chap">第1/1章，第1/1页</span>
                 <button type="button" class="sf-dock-btn" id="sf-dock-dir">${ICONS.toc}<span>目录</span></button>
             </div>
-            <input type="range" id="sf-prog" min="0" max="0" step="1" value="0">
+            <input type="range" id="sf-prog" min="0" max="0" step="1" value="0" aria-label="章节进度">
         `;
         sheld.appendChild(dock);
 
@@ -434,6 +553,7 @@
         fab.id = 'sf-fab';
         fab.type = 'button';
         fab.title = '点按进入阅读 / 打开控制面板，可拖动';
+        fab.setAttribute('aria-label', '大番茄阅读模式控制');
         fab.innerHTML = ICONS.fabBook;
         document.body.appendChild(fab);
 
@@ -450,12 +570,12 @@
                     <button type="button" class="sf-x-btn" data-act="close" aria-label="关闭">${ICONS.close}</button>
                 </div>
             </div>
-            <div class="sf-tabs">
-                <button type="button" class="sf-tab active" data-tab="color">色彩</button>
-                <button type="button" class="sf-tab" data-tab="typo">排版</button>
-                <button type="button" class="sf-tab" data-tab="bg">背景</button>
-                <button type="button" class="sf-tab" data-tab="music">音乐</button>
-                <button type="button" class="sf-tab" data-tab="pref">偏好</button>
+            <div class="sf-tabs" role="tablist">
+                <button type="button" class="sf-tab active" role="tab" aria-selected="true" data-tab="color">色彩</button>
+                <button type="button" class="sf-tab" role="tab" aria-selected="false" data-tab="typo">排版</button>
+                <button type="button" class="sf-tab" role="tab" aria-selected="false" data-tab="bg">背景</button>
+                <button type="button" class="sf-tab" role="tab" aria-selected="false" data-tab="music">音乐</button>
+                <button type="button" class="sf-tab" role="tab" aria-selected="false" data-tab="pref">偏好</button>
             </div>
             <div class="sf-pane active" data-pane="color">
                 <div>
@@ -1091,7 +1211,7 @@
             }
         }
 
-        audio.addEventListener('timeupdate', () => {
+        function syncMusicProgress() {
             const cur = audio.currentTime || 0;
             const dur = audio.duration || 0;
             setDlg.querySelector('#sf-mu-cur-t').textContent = fmtTime(cur);
@@ -1102,6 +1222,10 @@
                 seek.value = String(cur);
             }
             renderLyricsAt(cur);
+        }
+        audio.addEventListener('timeupdate', () => {
+            if (!setDlg.open) return;
+            syncMusicProgress();
         });
         audio.addEventListener('play', updateMusicUI);
         audio.addEventListener('pause', updateMusicUI);
@@ -1116,15 +1240,17 @@
             if (track?.neteaseId && retryStep < 2) {
                 retryStep++;
                 activeMetingIdx = (activeMetingIdx + 1) % METING_APIS.length;
-                const nextUrl = await resolvePlayableUrl(track, retryStep);
-                if (request !== playRequest) return;
-                if (/^https?:\/\//i.test(nextUrl) && nextUrl !== audio.src) {
-                    track.url = nextUrl;
-                    saveMusic();
-                    audio.src = nextUrl;
-                    audio.play().catch(() => {});
-                    return;
-                }
+                try {
+                    const nextUrl = await resolvePlayableUrl(track, retryStep);
+                    if (request !== playRequest) return;
+                    if (/^https?:\/\//i.test(nextUrl) && nextUrl !== audio.src) {
+                        track.url = nextUrl;
+                        saveMusic();
+                        audio.src = nextUrl;
+                        audio.play().catch(() => {});
+                        return;
+                    }
+                } catch {}
             }
             showToast('该曲目无法播放（可能是VIP或版权限制）');
             updateMusicUI();
@@ -1630,7 +1756,8 @@
         }
         const activeResizeObs = typeof ResizeObserver !== 'undefined'
             ? new ResizeObserver(entries => {
-                if (!enabled || turning) return;
+                if (!enabled) return;
+                if (turning) { dirtyDuringTurn = true; return; }
                 let changed = false;
                 for (const entry of entries) {
                     const nw = Math.round(entry.contentRect.width);
@@ -1666,7 +1793,8 @@
             let cnt = 0;
             const visit = node => {
                 if (node.nodeType === Node.TEXT_NODE) {
-                    cnt += Array.from((node.nodeValue || '').replace(/\s+/g, '')).length;
+                    const s = (node.nodeValue || '').replace(/\s+/g, '');
+                    if (s) cnt += /[\uD800-\uDFFF]/.test(s) ? Array.from(s).length : s.length;
                     return;
                 }
                 if (node.nodeType !== Node.ELEMENT_NODE || node.matches(excluded)) return;
@@ -1689,37 +1817,39 @@
             const text = getMesText(mes);
             const colW = getExactColWidth(mes);
             if (v && text && colW > 0) {
+                styledMessages.add(mes);
+                const vpH = v.clientHeight || 0;
                 const colStr = `${colW}px`;
                 if (v.style.getPropertyValue('--sf-vp-w') !== colStr) v.style.setProperty('--sf-vp-w', colStr);
                 if (text.style.getPropertyValue('--sf-col-w') !== colStr) text.style.setProperty('--sf-col-w', colStr);
-                const limit = Math.max(1, Math.floor(v.clientHeight * 0.96)) + 'px';
+                const limit = Math.max(1, Math.floor(vpH * 0.96)) + 'px';
                 if (text.style.getPropertyValue('--sf-block-limit') !== limit) text.style.setProperty('--sf-block-limit', limit);
-                if (!flowChecked.has(mes)) {
-                    const vpH = v.clientHeight || 0;
-                    if (vpH > 120) {
-                        flowChecked.add(mes);
-                        for (const toggle of text.querySelectorAll('[aria-expanded][aria-controls]')) {
-                            const panel = document.getElementById(toggle.getAttribute('aria-controls'));
-                            if (panel && panel !== text && text.contains(panel) && !panel.classList.contains('sf-expand-panel')) {
-                                panel.classList.remove('sf-flow-wrap');
-                                panel.classList.add('sf-expand-panel');
-                            }
-                        }
-                        for (const el of text.querySelectorAll('div, section, article, blockquote')) {
-                            if (el.classList.contains('sf-flow-wrap') || el.closest(scrollBlocks)) continue;
-                            if (el.scrollHeight > vpH * 0.96 && window.getComputedStyle(el).display === 'block') {
-                                el.classList.add('sf-flow-wrap');
-                            }
+                if (!flowChecked.has(mes) && vpH > 120) {
+                    flowChecked.add(mes);
+                    for (const toggle of text.querySelectorAll('[aria-expanded][aria-controls]')) {
+                        const panel = document.getElementById(toggle.getAttribute('aria-controls'));
+                        if (panel && panel !== text && text.contains(panel) && !panel.classList.contains('sf-expand-panel')) {
+                            panel.classList.remove('sf-flow-wrap');
+                            panel.classList.add('sf-expand-panel');
                         }
                     }
+                    const threshold = vpH * 0.96;
+                    const toWrap = [];
+                    for (const el of text.querySelectorAll('div, section, article, blockquote')) {
+                        if (el.classList.contains('sf-flow-wrap') || el.closest(scrollBlocks)) continue;
+                        if (el.scrollHeight > threshold && window.getComputedStyle(el).display === 'block') {
+                            toWrap.push(el);
+                        }
+                    }
+                    for (const el of toWrap) el.classList.add('sf-flow-wrap');
                 }
             }
             return colW;
         }
 
-        function totalPagesOf(mes = active) {
+        function totalPagesOf(mes = active, cachedColW = 0) {
             const v = getViewport(mes);
-            const colW = getExactColWidth(mes) || v?.clientWidth || 0;
+            const colW = cachedColW || getExactColWidth(mes) || v?.clientWidth || 0;
             if (!v || !colW) return 1;
             return Math.max(1, Math.ceil((v.scrollWidth + 32) / (colW + 40)));
         }
@@ -1730,11 +1860,11 @@
             return Math.max(1, list.length, ctxLen, maxFloor);
         }
 
-        function formatDockProgress(mes, curPage = 0, list = messages()) {
+        function formatDockProgress(mes, curPage = 0, list = messages(), cachedTp = null) {
             if (!mes) return '第0/0章，第0/0页';
             const totalChap = totalChaptersCount(list);
             const chapNum = Math.min(totalChap, (Number(mes.getAttribute('mesid')) || 0) + 1);
-            const tp = totalPagesOf(mes);
+            const tp = cachedTp ?? totalPagesOf(mes);
             const p = Math.max(1, Math.min(tp, curPage + 1));
             return `第${chapNum}/${totalChap}章，第${p}/${tp}页`;
         }
@@ -1747,14 +1877,13 @@
                 const list = messages();
                 const idx = list.indexOf(active);
                 const neighbors = new Set(settings.fastTurn ? [] : [list[idx - 1], list[idx + 1]].filter(Boolean));
-                for (const m of list) {
-                    if (neighbors.has(m)) {
-                        if (!m.classList.contains('sf-preload')) {
-                            m.classList.add('sf-preload');
-                            applyColumnsTo(m);
-                        }
-                    } else if (m.classList.contains('sf-preload')) {
-                        m.classList.remove('sf-preload');
+                for (const m of chat.querySelectorAll('.mes.sf-preload')) {
+                    if (!neighbors.has(m)) m.classList.remove('sf-preload');
+                }
+                for (const m of neighbors) {
+                    if (!m.classList.contains('sf-preload')) {
+                        m.classList.add('sf-preload');
+                        applyColumnsTo(m);
                     }
                 }
                 // Neighbor classes can mutate the previously observed page.
@@ -1765,7 +1894,7 @@
             }, 320);
         }
 
-        function updateHeaderFooter(list = messages()) {
+        function updateHeaderFooter(list = messages(), cachedTp = null) {
             if (!active) {
                 setText(heading, '大番茄🍅');
                 setText(footLeft, '');
@@ -1778,7 +1907,7 @@
             const floor = active.getAttribute('mesid') || '0';
             setText(heading, `${floor} ${cardName}`.trim());
 
-            const tp = totalPagesOf(active);
+            const tp = cachedTp ?? totalPagesOf(active);
             const len = countReadableChars(active);
             setText(footLeft, len ? `${len.toLocaleString()} 字` : '');
             setText(footRight, `${page + 1} / ${tp}`);
@@ -1791,7 +1920,11 @@
             const progressDisabled = list.length < 2;
             if (prog.disabled !== progressDisabled) prog.disabled = progressDisabled;
             if (!seeking && idx >= 0) prog.value = String(idx);
-            if (!seeking) setText(chapTxt, formatDockProgress(active, page, list));
+            if (!seeking) {
+                const progressText = formatDockProgress(active, page, list, tp);
+                setText(chapTxt, progressText);
+                prog.setAttribute('aria-valuetext', progressText);
+            }
         }
 
         function clearReadingMarks() {
@@ -1805,7 +1938,10 @@
             flowChecked = new WeakSet();
             chat.querySelectorAll('.sf-flow-wrap').forEach(el => el.classList.remove('sf-flow-wrap'));
             chat.querySelectorAll('.sf-expand-panel').forEach(el => el.classList.remove('sf-expand-panel'));
-            chat.querySelectorAll('.mes').forEach(el => {
+            const toClean = new Set(styledMessages);
+            chat.querySelectorAll('.mes.sf-active, .mes.sf-preload').forEach(el => toClean.add(el));
+            styledMessages.clear();
+            for (const el of toClean) {
                 el.classList.remove('sf-active', 'sf-preload');
                 const v = getViewport(el);
                 const t = getMesText(el);
@@ -1815,47 +1951,46 @@
                 }
                 if (t) t.style.removeProperty('--sf-col-w');
                 if (t) t.style.removeProperty('--sf-block-limit');
-            });
+            }
         }
 
-        function layout() {
+        function layout(goLast = false) {
             if (!enabled || nativePanelSuspended) return;
             syncFrameGestures(active);
             const list = messages();
+            let tp = null;
             if (active) {
                 const colW = applyColumnsTo(active);
                 const v = getViewport(active);
                 if (v && colW > 0) {
                     const text = getMesText(active);
-                    if (text) followResizedBlock(text, v, colW + 40);
-                    const tp = totalPagesOf(active);
-                    page = Math.max(0, Math.min(page, tp - 1));
+                    if (text && !goLast) followResizedBlock(text, v, colW + 40);
+                    tp = totalPagesOf(active, colW);
+                    page = goLast ? Math.max(0, tp - 1) : Math.max(0, Math.min(page, tp - 1));
                     const targetScroll = page * (colW + 40);
                     if (Math.abs(v.scrollLeft - targetScroll) > 0.5) v.scrollLeft = targetScroll;
+                    if (text && goLast) followResizedBlock(text, v, colW + 40);
                 }
             }
             const i = list.indexOf(active);
             if (i >= 0) activeIndex = i;
-            updateHeaderFooter(list);
+            updateHeaderFooter(list, tp);
             syncBottomDockPos();
+            if (active) scheduleSaveProgress();
         }
 
-        function selectMessage(el, goLast = false) {
+        function selectMessage(el, goLast = false, initialPage = 0) {
             if (active && active !== el) {
                 active.classList.remove('sf-active');
                 const oldV = getViewport(active);
                 if (oldV) oldV.scrollLeft = 0;
             }
             active = el;
-            page = 0;
+            page = Math.max(0, Number(initialPage) || 0);
             if (active) {
                 if (active.classList.contains('sf-preload')) active.classList.remove('sf-preload');
                 if (!active.classList.contains('sf-active')) active.classList.add('sf-active');
-                layout();
-                if (goLast) {
-                    page = Math.max(0, totalPagesOf(active) - 1);
-                    layout();
-                }
+                layout(goLast);
                 watchActiveSize();
                 schedulePreloadNeighbor();
             } else {
@@ -1982,14 +2117,18 @@
                 let cancelled = false;
                 mutations.observe(source, { subtree: true, attributes: true, childList: true, characterData: true });
                 try {
+                    const yieldIdle = () => new Promise(resolve => {
+                        if (typeof requestIdleCallback === 'function') requestIdleCallback(resolve, { timeout: 50 });
+                        else setTimeout(resolve, 16);
+                    });
                     for (let i = 0; i < originals.length;) {
-                        await new Promise(resolve => setTimeout(resolve, 16));
+                        await yieldIdle();
                         if (cancelled || generation !== snapshotWarmupGeneration || !enabled || active !== source || turning || document.hidden || interacting()) return;
                         const start = performance.now();
                         do {
                             freezeSnapshotTree(originals[i], copies[i], `${scope}-message-${i}`, styles, true);
                             i++;
-                        } while (i < originals.length && performance.now() - start < 4);
+                        } while (i < originals.length && performance.now() - start < 5);
                     }
                     if (mutations.takeRecords().length || cancelled || generation !== snapshotWarmupGeneration || interacting()) return;
                     template.style.setProperty('margin', '0 auto', 'important');
@@ -2078,22 +2217,26 @@
                 const copy = copies[index];
                 if (!copy || !copy.style || /^(SCRIPT|STYLE|LINK)$/.test(original.tagName)) return;
                 const computed = getComputedStyle(original);
-                for (const property of computed) {
-                    copy.style.setProperty(property, computed.getPropertyValue(property), 'important');
+                let css = '';
+                for (let i = 0, len = computed.length; i < len; i++) {
+                    const prop = computed[i];
+                    const val = computed.getPropertyValue(prop);
+                    if (val) css += `${prop}:${val}!important;`;
                 }
-                copy.style.setProperty('animation', 'none', 'important');
-                copy.style.setProperty('transition', 'none', 'important');
+                copy.style.cssText = css + 'animation:none!important;transition:none!important;';
                 const key = single ? scope : `${scope}-${index}`;
                 copy.setAttribute('data-sf-snapshot', key);
                 for (const pseudo of ['::before', '::after', '::marker']) {
                     if (pseudo === '::marker' && computed.display !== 'list-item') continue;
                     const style = getComputedStyle(original, pseudo);
                     if (pseudo !== '::marker' && ['none', 'normal', ''].includes(style.content)) continue;
-                    const declarations = document.createElement('span').style;
-                    for (const property of style) declarations.setProperty(property, style.getPropertyValue(property), 'important');
-                    declarations.setProperty('animation', 'none', 'important');
-                    declarations.setProperty('transition', 'none', 'important');
-                    rules.push(`[data-sf-snapshot="${key}"]${pseudo}{${declarations.cssText}}`);
+                    let pCss = '';
+                    for (let i = 0, len = style.length; i < len; i++) {
+                        const prop = style[i];
+                        const val = style.getPropertyValue(prop);
+                        if (val) pCss += `${prop}:${val}!important;`;
+                    }
+                    rules.push(`[data-sf-snapshot="${key}"]${pseudo}{${pCss}animation:none!important;transition:none!important;}`);
                 }
             });
         }
@@ -2212,6 +2355,9 @@
                 back.append(ghost, sheen);
                 const shadow = document.createElement('div');
                 shadow.className = 'sf-paper-cast';
+                shadow.style.left = '0';
+                shadow.style.top = '0';
+                shadow.style.height = `${Math.hypot(w, h) * 2}px`;
                 before.layer.prepend(shadow);
                 before.layer.append(back);
                 copyScrollPositions(before.leaf, ghost);
@@ -2257,7 +2403,8 @@
                     back.style.clipPath = clip(mx, my, nx, ny, -1);
                     back.style.transform = `matrix(${1 - 2 * nx * nx},${-2 * nx * ny},${-2 * nx * ny},${1 - 2 * ny * ny},${2 * dot * nx},${2 * dot * ny})`;
                     const angle = Math.atan2(ny, nx) * 180 / Math.PI;
-                    shadow.style.cssText = `left:${mx}px;top:${my}px;height:${Math.hypot(w,h)*2}px;transform:translateY(-50%) rotate(${angle}deg);opacity:${arch * 0.45};`;
+                    shadow.style.transform = `translate3d(${mx.toFixed(2)}px,${my.toFixed(2)}px,0) translateY(-50%) rotate(${angle.toFixed(2)}deg)`;
+                    shadow.style.opacity = String(arch * 0.45);
                     sheen.style.background = `linear-gradient(${angle + 90}deg,rgba(0,0,0,.19),rgba(255,255,255,.23) 40%,transparent 76%)`;
                 };
             } else {
@@ -2296,7 +2443,13 @@
             const cleanup = () => {
                 resetChatTransform();
                 before.layer.remove();
-                if (turning === cur) turning = null;
+                if (turning === cur) {
+                    turning = null;
+                    if (dirtyDuringTurn) {
+                        dirtyDuringTurn = false;
+                        if (enabled && !document.body.classList.contains('sf-kb-open')) schedule();
+                    }
+                }
             };
             const cur = { layer: before.layer, cancel: () => cancelAnimationFrame(rafId) };
             turning = cur;
@@ -2354,11 +2507,12 @@
                 // The host may replace a message node while rendering a reply.
                 // Restore its page by message ID instead of treating it as navigation.
                 const replacement = active && list.find(m => m.getAttribute('mesid') === active.getAttribute('mesid'));
-                const savedPage = page;
-                selectMessage(replacement || list[Math.min(activeIndex, list.length - 1)] || list[list.length - 1]);
                 if (replacement) {
-                    page = savedPage;
-                    layout();
+                    selectMessage(replacement, false, page);
+                } else {
+                    const saved = readSavedProgress(list);
+                    if (saved) selectMessage(saved.mes, false, saved.page);
+                    else selectMessage(list[Math.min(activeIndex, list.length - 1)] || list[list.length - 1]);
                 }
             } else {
                 if (active.classList.contains('sf-preload')) active.classList.remove('sf-preload');
@@ -2375,6 +2529,7 @@
             cancelTurn();
             enabled = !!val;
             if (!enabled) {
+                flushProgress();
                 nativeMessageSession = null;
                 nativeReturn.hidden = true;
                 messageMenuDlg.close();
@@ -2585,12 +2740,19 @@
                 const tile = document.createElement('div');
                 tile.className = 'sf-bg-tile';
                 tile.setAttribute('role', 'button');
+                tile.tabIndex = 0;
+                tile.setAttribute('aria-label', `选择背景图片 ${item.name || ''}`.trim());
                 tile.style.backgroundImage = `url("${item.url}")`;
                 tile.setAttribute('aria-pressed', String(settings.backgroundEnabled && settings.backgroundId === item.id));
-                tile.addEventListener('click', () => {
+                const activateTile = () => {
                     settings.backgroundId = item.id;
                     settings.backgroundEnabled = true;
                     saveSettings(); applyAppearance(); renderBgGrid();
+                };
+                tile.addEventListener('click', activateTile);
+                tile.addEventListener('keydown', e => {
+                    if (e.target !== tile) return;
+                    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activateTile(); }
                 });
 
                 const del = document.createElement('button');
@@ -2638,6 +2800,7 @@
             if (!setDlg.isConnected) document.body.appendChild(setDlg);
             syncSettingsUI();
             renderBgGrid();
+            syncMusicProgress();
             try {
                 if (!setDlg.open) setDlg.showModal();
             } catch {
@@ -2649,7 +2812,11 @@
             const tabBtn = e.target.closest('.sf-tab');
             if (tabBtn) {
                 const k = tabBtn.dataset.tab;
-                setDlg.querySelectorAll('.sf-tab').forEach(b => b.classList.toggle('active', b === tabBtn));
+                setDlg.querySelectorAll('.sf-tab').forEach(b => {
+                    const on = b === tabBtn;
+                    b.classList.toggle('active', on);
+                    b.setAttribute('aria-selected', String(on));
+                });
                 setDlg.querySelectorAll('.sf-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === k));
                 return;
             }
@@ -2737,9 +2904,10 @@
             if (backgrounds.length >= MAX_BG) return showToast('最多保存 6 张背景图片');
             if (file.size > 15 * 1024 * 1024) return showToast('请选择 15MB 以内的图片');
             bgBusy = true; renderBgGrid();
+            let item = null;
             try {
                 const id = crypto?.randomUUID?.() || String(Date.now());
-                const item = await prepareImage({ id, name: file.name, blob: file });
+                item = await prepareImage({ id, name: file.name, blob: file });
                 const next = [...backgrounds, item];
                 await dbPut('backgrounds', next.map(({ id: i, name: n, blob: b, avgColor: ac }) => ({ id: i, name: n, blob: b, avgColor: ac })));
                 backgrounds = next;
@@ -2747,6 +2915,7 @@
                 settings.backgroundEnabled = true;
                 saveSettings(); applyAppearance();
             } catch (err) {
+                if (item && !backgrounds.includes(item)) URL.revokeObjectURL(item.url);
                 showToast(err.message || '图片导入失败');
             } finally {
                 bgBusy = false; renderBgGrid();
@@ -2901,6 +3070,7 @@
             return wrapper.childNodes.length ? wrapper : null;
         }
 
+        const htmlParser = new DOMParser();
         function openMessageMenu(mes) {
             const group = mes.querySelector('.extraMesButtons');
             const candidates = group ? [...group.querySelectorAll('button,[role="button"],.mes_button,.interactable,[title]')] : [];
@@ -2912,7 +3082,7 @@
                 const button = document.createElement('button');
                 button.type = 'button';
                 const raw = native.getAttribute('aria-label') || native.getAttribute('title') || native.textContent?.trim();
-                const label = raw ? new DOMParser().parseFromString(raw, 'text/html').body.textContent.trim() : '';
+                const label = raw ? htmlParser.parseFromString(raw, 'text/html').body.textContent.trim() : '';
                 const text = document.createElement('span');
                 text.className = 'sf-message-action-label';
                 text.textContent = label || Object.entries(names).find(([cls]) => native.classList.contains(cls))?.[1] || `操作 ${index + 1}`;
@@ -2969,7 +3139,7 @@
                 if (deadline && !hasEditor && !hasMenu) finishNativeTools();
             };
             nativeToolsObserver = new MutationObserver(() => check());
-            nativeToolsObserver.observe(chat, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+            nativeToolsObserver.observe(mes, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
             // A disabled/refused host action must not leave pagination suspended.
             nativeToolsTimer = setTimeout(() => check(true), 1500);
         }
@@ -2982,7 +3152,7 @@
         });
 
         function versionPreview(raw) {
-            const doc = new DOMParser().parseFromString(String(raw || ''), 'text/html');
+            const doc = htmlParser.parseFromString(String(raw || ''), 'text/html');
             doc.querySelectorAll('script,style,iframe,template').forEach(el => el.remove());
             return (doc.body.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 180) || '此版本暂无正文';
         }
@@ -3029,7 +3199,8 @@
             const status = versionsDlg.querySelector('[data-version-status]');
             setText(status, '正在切换…');
             try {
-                const ctx = window.SillyTavern.getContext();
+                const ctx = window.SillyTavern?.getContext?.();
+                if (!ctx) throw new Error('ST 上下文不可用');
                 if (ctx.isGenerating?.() || ctx.swipe?.isAllowed?.() === false) throw new Error('请等当前生成或编辑结束后再切换');
                 if (typeof ctx.swipe?.to === 'function') {
                     await ctx.swipe.to(null, target > (session.msg.swipe_id ?? 0) ? 'right' : 'left', {
@@ -3178,8 +3349,8 @@
                 remove.disabled = typeof context?.deleteMessage !== 'function' || deletingChapter;
                 remove.addEventListener('click', async () => {
                     if (deletingChapter) return;
-                    const ctx = window.SillyTavern.getContext();
-                    if (!chat.contains(mes) || mes.getAttribute('mesid') !== String(id) || !message || ctx.chat?.[id] !== message) {
+                    const ctx = window.SillyTavern?.getContext?.();
+                    if (!ctx || !chat.contains(mes) || mes.getAttribute('mesid') !== String(id) || !message || ctx.chat?.[id] !== message) {
                         renderDirectory();
                         return;
                     }
@@ -3303,8 +3474,13 @@
         const wandEntry = document.createElement('div');
         wandEntry.id = 'sf-wand-entry';
         wandEntry.className = 'list-group-item flex-container flexGap5';
+        wandEntry.setAttribute('role', 'button');
+        wandEntry.tabIndex = 0;
         wandEntry.innerHTML = `<div class="extensionsMenuExtensionButton" style="display:inline-flex;align-items:center;justify-content:center;">${ICONS.fabBook}</div><span>大番茄🍅设置</span>`;
         wandEntry.addEventListener('click', openSettings);
+        wandEntry.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSettings(); }
+        });
 
         const mountEntries = () => {
             if (extBox.isConnected && wandEntry.isConnected) return;
@@ -3314,7 +3490,11 @@
         mountEntries();
         // Watch only the mount points and their ancestor chain. Changes inside
         // chat text, lyrics or playlists cannot remove our menu entries.
-        const entryObserver = new MutationObserver(() => { mountEntries(); observeEntryParents(); });
+        const entryObserver = new MutationObserver(() => {
+            if (extBox.isConnected && wandEntry.isConnected) return;
+            mountEntries();
+            observeEntryParents();
+        });
         function observeEntryParents() {
             entryObserver.disconnect();
             const parents = new Set([document.body]);
@@ -3493,13 +3673,16 @@
             }
             if (hasOpenDrawer()) return;
             if (e.defaultPrevented || (chat.contains(e.target) && ownsGesture(e))) return;
-            if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); turn(-1); }
+            if (e.key === 'ArrowLeft' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) { e.preventDefault(); turn(-1); }
             else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); turn(1); }
+            else if (e.key === 'Home' && active) { e.preventDefault(); cancelTurn(); page = 0; layout(); }
+            else if (e.key === 'End' && active) { e.preventDefault(); cancelTurn(); page = Math.max(0, totalPagesOf(active) - 1); layout(); }
         });
 
         /* ---- 监听 DOM 与酒馆事件（忽略页眉页脚自身更新，杜绝观察器死循环） ---- */
         new MutationObserver(mutations => {
             let hasContentChange = false;
+            let needsLayout = false;
             for (const m of mutations) {
                 const t = m.target.nodeType === 1 ? m.target : m.target.parentElement;
                 if (!t || header.contains(t) || footer.contains(t)) continue;
@@ -3514,6 +3697,9 @@
                 if (mes) {
                     charCountCache.delete(mes);
                     flowChecked.delete(mes);
+                    if (!active || mes === active) needsLayout = true;
+                } else {
+                    needsLayout = true;
                 }
             }
             if (!hasContentChange) return;
@@ -3522,9 +3708,13 @@
                 if (sig !== dirSig) renderDirectory();
                 else updateLoadBtn();
             }
-            if (enabled && !turning && !document.body.classList.contains('sf-kb-open')) schedule();
+            if (enabled && needsLayout && !document.body.classList.contains('sf-kb-open')) {
+                if (turning) dirtyDuringTurn = true;
+                else schedule();
+            }
         }).observe(chat, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'aria-hidden', 'aria-expanded', 'height', 'open', 'style', 'class'] });
 
+        window.addEventListener('pagehide', flushProgress);
         window.addEventListener('resize', () => { positionFab(); schedVP(); if (enabled && !isBotOpen() && !lockedSheldH) { cancelTurn(); schedule(); } }, { passive: true });
         window.visualViewport?.addEventListener('resize', () => { positionFab(); schedVP(); }, { passive: true });
         window.visualViewport?.addEventListener('scroll', () => { positionFab(); schedVP(); }, { passive: true });
@@ -3533,6 +3723,7 @@
         const es = ctx?.eventSource, et = ctx?.eventTypes;
         if (es && et) {
             if (et.CHAT_CHANGED) es.on(et.CHAT_CHANGED, () => {
+                flushProgress();
                 if (infoDlg.open) infoDlg.close();
                 if (dirDlg.open) dirDlg.close();
                 messageMenuDlg.close();
