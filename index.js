@@ -2213,6 +2213,17 @@
                     const indent = firstP ? getComputedStyle(firstP).textIndent : '';
                     if (indent && indent !== '0px') cText.style.setProperty('--sf-clone-indent', indent);
                     else cText.style.removeProperty('--sf-clone-indent');
+                    for (const [sel, varName] of [
+                        ['q', '--sf-clone-q-color'],
+                        ['em', '--sf-clone-em-color'],
+                        ['strong', '--sf-clone-strong-color'],
+                        ['u', '--sf-clone-u-color']
+                    ]) {
+                        const sample = srcText.querySelector(sel);
+                        const col = sample ? getComputedStyle(sample).color : '';
+                        if (col && col !== cs.color) cText.style.setProperty(varName, col);
+                        else cText.style.removeProperty(varName);
+                    }
                 }
                 if (!liveMedia.length) fastCloneCache = { source: active, node: mClone };
             }

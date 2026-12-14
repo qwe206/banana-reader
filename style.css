@@ -1494,6 +1494,10 @@ html.sf-lock body.sf-reading #rightNavHolder:has(.drawer-content.openDrawer) {
 .sf-paper-sheen { position:absolute; inset:0; pointer-events:none; }
 .sf-paper-cast { position:absolute; width:75px; transform-origin:0 50%; background:linear-gradient(90deg,rgba(0,0,0,.7),transparent); pointer-events:none; }
 body.sf-reading .sf-chat-clone .mes_text > p { text-indent: var(--sf-clone-indent, 0) !important; }
+body.sf-reading .sf-chat-clone .mes_text q { color: var(--sf-clone-q-color, var(--SmartThemeQuoteColor, inherit)); }
+body.sf-reading .sf-chat-clone .mes_text em { color: var(--sf-clone-em-color, var(--SmartThemeEmColor, inherit)); }
+body.sf-reading .sf-chat-clone .mes_text strong { color: var(--sf-clone-strong-color, inherit); }
+body.sf-reading .sf-chat-clone .mes_text u { color: var(--sf-clone-u-color, var(--SmartThemeUnderlineColor, inherit)); }
 .sf-paper-back[hidden], .sf-paper-cast[hidden] { display:none !important; }
 
 /* Original ST message controls stay attached to their message and handlers. */
