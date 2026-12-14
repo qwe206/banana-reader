@@ -646,6 +646,9 @@ dialog.sf-sheet {
     scrollbar-color: var(--sf-accent, #4a5d70) transparent !important;
     z-index: 10060 !important;
 }
+dialog.sf-sheet:focus {
+    outline: none !important;
+}
 dialog.sf-sheet::backdrop {
     background: rgba(8, 12, 18, 0.36) !important;
 }
@@ -677,6 +680,14 @@ dialog.sf-sheet *::after {
     border-radius: 99px;
     background: var(--sf-border-strong, rgba(74, 93, 112, 0.36));
     margin: 0 auto 14px;
+    cursor: grab;
+    touch-action: none;
+    position: relative;
+}
+.sf-handle::after {
+    content: '';
+    position: absolute;
+    inset: -12px -36px;
 }
 .sf-sheet-head {
     display: flex;
@@ -684,6 +695,7 @@ dialog.sf-sheet *::after {
     justify-content: space-between;
     gap: 10px;
     margin-bottom: 14px;
+    touch-action: pan-x;
 }
 .sf-sheet-head h2 {
     margin: 0;
@@ -1479,7 +1491,6 @@ html.sf-lock body.sf-reading #rightNavHolder:has(.drawer-content.openDrawer) {
 
 /* Paper fold: geometric front/back clipping, faint reverse print and cast shadow. */
 .sf-paper-back { position:absolute; inset:0; background:var(--sf-paper); transform-origin:0 0; overflow:hidden; pointer-events:none; will-change:transform; }
-.sf-paper-ghost { opacity:0.08 !important; }
 .sf-paper-sheen { position:absolute; inset:0; pointer-events:none; }
 .sf-paper-cast { position:absolute; width:75px; transform-origin:0 50%; background:linear-gradient(90deg,rgba(0,0,0,.7),transparent); pointer-events:none; will-change:transform,opacity; }
 .sf-paper-back[hidden], .sf-paper-cast[hidden] { display:none !important; }

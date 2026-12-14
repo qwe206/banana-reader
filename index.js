@@ -59,7 +59,6 @@
             bottomSpace: 18,
             flipMode: 'curl',
             hideFloat: false,
-            fastTurn: false,
             backgroundId: null,
             backgroundEnabled: false,
             floatX: 1,
@@ -104,7 +103,6 @@
         settings.floatX = clampNum(settings.floatX, 0, 1, DEFAULTS.floatX);
         settings.floatY = clampNum(settings.floatY, 0, 1, DEFAULTS.floatY);
         settings.hideFloat = Boolean(settings.hideFloat);
-        settings.fastTurn = Boolean(settings.fastTurn);
         settings.backgroundEnabled = Boolean(settings.backgroundEnabled);
         if (settings.backgroundId !== null && typeof settings.backgroundId !== 'string') settings.backgroundId = null;
         if (!['curl', 'cover', 'slide', 'vertical', 'none'].includes(settings.flipMode)) settings.flipMode = 'curl';
@@ -710,11 +708,6 @@
                 </div>
             </div>
             <div class="sf-pane" data-pane="pref">
-                <label class="sf-switch-row">
-                    <span>长消息流畅模式</span>
-                    <input type="checkbox" name="fastTurn" aria-describedby="sf-fast-turn-help">
-                </label>
-                <p class="sf-note" id="sf-fast-turn-help">跳过翻页样式缓存与预热，减少长消息卡顿。翻页过程中可能暂时丢失颜色、首行缩进或卡片样式；翻页结束后恢复正常。默认关闭。</p>
                 <label class="sf-switch-row">
                     <span>隐藏悬浮球</span>
                     <input type="checkbox" name="hideFloat">
@@ -1513,13 +1506,87 @@
         `;
         document.body.appendChild(dirDlg);
 
+        function openSheet(d) {
+            if (!d.isConnected) document.body.appendChild(d);
+            d.style.removeProperty('transform');
+            d.style.removeProperty('transition');
+            try {
+                if (!d.open) d.showModal();
+            } catch {
+                try { if (!d.open) d.show(); } catch {}
+            }
+            try { d.focus({ preventScroll: true }); } catch {}
+        }
+
         [setDlg, infoDlg, dirDlg, versionsDlg, messageMenuDlg].forEach(d => {
+            d.tabIndex = -1;
+            let pullTimer = 0;
+            const clearPullStyles = () => {
+                clearTimeout(pullTimer);
+                pullTimer = 0;
+                d.style.removeProperty('transform');
+                d.style.removeProperty('transition');
+            };
+            d.addEventListener('close', clearPullStyles);
             d.addEventListener('click', e => {
                 if (e.target === d) {
                     const r = d.getBoundingClientRect();
                     if (e.clientY < r.top || e.clientX < r.left || e.clientX > r.right) d.close();
                 }
             });
+            let pid = null, startX = 0, startY = 0, startTime = 0, dragging = false;
+            d.addEventListener('pointerdown', e => {
+                if (!d.open || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+                if (!e.target.closest('.sf-handle, .sf-sheet-head')) return;
+                if (e.target.closest('button, input, select, textarea, a, label')) return;
+                clearTimeout(pullTimer);
+                pid = e.pointerId;
+                startX = e.clientX;
+                startY = e.clientY;
+                startTime = performance.now();
+                dragging = false;
+            });
+            d.addEventListener('pointermove', e => {
+                if (pid === null || e.pointerId !== pid) return;
+                const dx = e.clientX - startX;
+                const dy = e.clientY - startY;
+                if (!dragging) {
+                    if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
+                    if (dy <= 0 || Math.abs(dx) > Math.abs(dy)) { pid = null; return; }
+                    dragging = true;
+                    try { d.setPointerCapture(pid); } catch {}
+                    d.style.transition = 'none';
+                }
+                d.style.transform = `translate3d(0, ${Math.max(0, dy).toFixed(1)}px, 0)`;
+            });
+            const endPull = e => {
+                if (pid === null || e.pointerId !== pid) return;
+                const dy = Math.max(0, e.clientY - startY);
+                const dt = Math.max(1, performance.now() - startTime);
+                pid = null;
+                if (!dragging) return;
+                dragging = false;
+                try { if (d.hasPointerCapture(e.pointerId)) d.releasePointerCapture(e.pointerId); } catch {}
+                const shouldClose = e.type === 'pointerup' && (dy >= 72 || (dy >= 34 && dy / dt > 0.45));
+                const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+                if (shouldClose) {
+                    if (reduced) { clearPullStyles(); if (d.open) d.close(); }
+                    else {
+                        d.style.transition = 'transform 0.16s ease-out';
+                        d.style.transform = 'translate3d(0, 100%, 0)';
+                        pullTimer = setTimeout(() => { clearPullStyles(); if (d.open) d.close(); }, 160);
+                    }
+                } else {
+                    if (reduced) clearPullStyles();
+                    else {
+                        d.style.transition = 'transform 0.18s cubic-bezier(0.22, 1, 0.36, 1)';
+                        d.style.transform = 'translate3d(0, 0, 0)';
+                        pullTimer = setTimeout(clearPullStyles, 190);
+                    }
+                }
+            };
+            d.addEventListener('pointerup', endPull);
+            d.addEventListener('pointercancel', endPull);
         });
 
         /* ---- 顶底栏与软键盘锁高 ---- */
@@ -1718,7 +1785,7 @@
         const getMesText = (mes = active) => mes?.querySelector('.mes_text') || null;
         const setText = (el, val) => { if (el && el.textContent !== val) el.textContent = val; };
 
-        let preloadTimer = 0;
+
         let flowChecked = new WeakSet();
         let charCountCache = new WeakMap();
         const observedSizes = new WeakMap();
@@ -1869,31 +1936,6 @@
             return `第${chapNum}/${totalChap}章，第${p}/${tp}页`;
         }
 
-        function schedulePreloadNeighbor() {
-            clearTimeout(preloadTimer);
-            if (!enabled || !active) return;
-            preloadTimer = setTimeout(() => {
-                if (!enabled || turning || !active) return;
-                const list = messages();
-                const idx = list.indexOf(active);
-                const neighbors = new Set(settings.fastTurn ? [] : [list[idx - 1], list[idx + 1]].filter(Boolean));
-                for (const m of chat.querySelectorAll('.mes.sf-preload')) {
-                    if (!neighbors.has(m)) m.classList.remove('sf-preload');
-                }
-                for (const m of neighbors) {
-                    if (!m.classList.contains('sf-preload')) {
-                        m.classList.add('sf-preload');
-                        applyColumnsTo(m);
-                    }
-                }
-                // Neighbor classes can mutate the previously observed page.
-                // Consume those records before scheduling, otherwise its queued
-                // observer callback cancels the newly scheduled warmup.
-                if (snapshotContentObserver.takeRecords().length || snapshotThemeObserver.takeRecords().length) invalidateSnapshot();
-                scheduleSnapshotWarmup();
-            }, 320);
-        }
-
         function updateHeaderFooter(list = messages(), cachedTp = null) {
             if (!active) {
                 setText(heading, '大番茄🍅');
@@ -1904,8 +1946,8 @@
             const ctx = window.SillyTavern?.getContext?.();
             const ch = ctx?.characters?.[ctx.characterId];
             const cardName = ch?.name || ch?.data?.name || ctx?.name2 || active.getAttribute('ch_name') || '';
-            const floor = active.getAttribute('mesid') || '0';
-            setText(heading, `${floor} ${cardName}`.trim());
+            const chapNum = (Number(active.getAttribute('mesid')) || 0) + 1;
+            setText(heading, cardName ? `第 ${chapNum} 章 · ${cardName}` : `第 ${chapNum} 章`);
 
             const tp = cachedTp ?? totalPagesOf(active);
             const len = countReadableChars(active);
@@ -1931,9 +1973,6 @@
             visibleBlocks.clear();
             syncFrameGestures(null);
             invalidateSnapshot();
-            snapshotContentObserver.disconnect();
-            snapshotSource = null;
-            clearTimeout(preloadTimer);
             activeResizeObs?.disconnect();
             flowChecked = new WeakSet();
             chat.querySelectorAll('.sf-flow-wrap').forEach(el => el.classList.remove('sf-flow-wrap'));
@@ -1992,7 +2031,6 @@
                 if (!active.classList.contains('sf-active')) active.classList.add('sf-active');
                 layout(goLast);
                 watchActiveSize();
-                schedulePreloadNeighbor();
             } else {
                 layout();
             }
@@ -2087,167 +2125,37 @@
             return holder;
         }
 
-        let snapshotSerial = 0;
-        let snapshotWarmupTimer = 0;
-        let snapshotWarmupGeneration = 0;
-        function scheduleSnapshotWarmup() {
-            clearTimeout(snapshotWarmupTimer);
-            const generation = ++snapshotWarmupGeneration;
-            if (settings.fastTurn) return;
-            snapshotWarmupTimer = setTimeout(async () => {
-                const source = active;
-                if (!enabled || !source || turning || messageSnapshotCache || document.hidden) return;
-                const interacting = () => source.matches(':hover') || source.querySelector(':hover') || source.contains(document.activeElement);
-                if (interacting()) return;
-                if (snapshotSource !== source) {
-                    snapshotContentObserver.disconnect();
-                    snapshotSource = source;
-                    snapshotContentObserver.observe(source, { subtree: true, childList: true, characterData: true, attributes: true });
-                }
-                if (source.getAnimations?.({ subtree: true }).some(a => a.playState === 'running')) return;
-                // Only freeze the active layer: hidden neighbors have different
-                // selectors/opacity. Their column layout is precomputed separately.
-                const scope = `sf${++snapshotSerial}`;
-                const geometry = `${source.clientWidth}:${source.clientHeight}:${getViewport(source)?.clientWidth}:${getViewport(source)?.clientHeight}:${chat.style.cssText}`;
-                const template = source.cloneNode(true);
-                const originals = [source, ...source.querySelectorAll('*')];
-                const copies = [template, ...template.querySelectorAll('*')];
-                const styles = [];
-                const mutations = new MutationObserver(() => { cancelled = true; });
-                let cancelled = false;
-                mutations.observe(source, { subtree: true, attributes: true, childList: true, characterData: true });
-                try {
-                    const yieldIdle = () => new Promise(resolve => {
-                        if (typeof requestIdleCallback === 'function') requestIdleCallback(resolve, { timeout: 50 });
-                        else setTimeout(resolve, 16);
-                    });
-                    for (let i = 0; i < originals.length;) {
-                        await yieldIdle();
-                        if (cancelled || generation !== snapshotWarmupGeneration || !enabled || active !== source || turning || document.hidden || interacting()) return;
-                        const start = performance.now();
-                        do {
-                            freezeSnapshotTree(originals[i], copies[i], `${scope}-message-${i}`, styles, true);
-                            i++;
-                        } while (i < originals.length && performance.now() - start < 5);
-                    }
-                    if (mutations.takeRecords().length || cancelled || generation !== snapshotWarmupGeneration || interacting()) return;
-                    template.style.setProperty('margin', '0 auto', 'important');
-                    template.querySelectorAll('style, link[rel="stylesheet"]').forEach(n => n.remove());
-                    sanitizeCloneTree(template, true);
-                    // Feed the prepared tree through the same validity checks as
-                    // synchronous snapshots; never publish partially built work.
-                    preparedSnapshot = { source, template, styles, geometry };
-                } finally { mutations.disconnect(); }
-            }, 180);
-        }
-        let preparedSnapshot = null;
-        chat.addEventListener('pointerdown', () => {
-            snapshotWarmupGeneration++;
-            clearTimeout(snapshotWarmupTimer);
-        }, { passive: true });
-        // Keep only the current message's detached template, never a copy of
-        // the entire chat. Media remains live-sampled for each turn.
-        let messageSnapshotCache = null;
-        const invalidateSnapshot = () => { messageSnapshotCache = null; preparedSnapshot = null; snapshotWarmupGeneration++; clearTimeout(snapshotWarmupTimer); };
-        const snapshotContentObserver = new MutationObserver(invalidateSnapshot);
-        let snapshotSource = null;
-        const snapshotThemeObserver = new MutationObserver(invalidateSnapshot);
-        function observeSnapshotTheme() {
-        snapshotThemeObserver.observe(document.head, { subtree: true, childList: true, characterData: true, attributes: true });
-        for (const el of [document.documentElement, document.body, sheld]) {
-            snapshotThemeObserver.observe(el, { attributes: true, attributeFilter: ['class', 'style'] });
-        }
-        // #chat's inline transform/shadow/z-index change on every animation;
-        // those are motion, not changes to the message's resolved appearance.
-        snapshotThemeObserver.observe(chat, { attributes: true, attributeFilter: ['class'] });
-        }
+        // Keep a single lightweight detached clone of the active message text
+        // for consecutive turns in the same chapter; media is always live-sampled.
+        let fastCloneCache = null;
+        const invalidateSnapshot = () => { fastCloneCache = null; };
         window.addEventListener('resize', invalidateSnapshot, { passive: true });
-        document.fonts?.addEventListener('loadingdone', invalidateSnapshot);
         chat.addEventListener('load', invalidateSnapshot, true);
         chat.addEventListener('error', invalidateSnapshot, true);
         chat.addEventListener('input', invalidateSnapshot, true);
         chat.addEventListener('change', invalidateSnapshot, true);
-        document.head.addEventListener('load', invalidateSnapshot, true);
-
-        function messageSnapshot(source, scope, rules) {
-            snapshotWarmupGeneration++;
-            if (snapshotSource !== source) {
-                snapshotContentObserver.disconnect();
-                snapshotSource = source;
-                snapshotContentObserver.observe(source, { subtree: true, childList: true, characterData: true, attributes: true });
-                messageSnapshotCache = null;
-            }
-            // Drain queued records as a theme/content edit can occur in the
-            // same task as the gesture, before MutationObserver's callback.
-            if (snapshotContentObserver.takeRecords().length || snapshotThemeObserver.takeRecords().length) invalidateSnapshot();
-            const viewport = getViewport(source);
-            const chatAppearance = [...chat.style]
-                .filter(property => !['transform', 'box-shadow', 'z-index'].includes(property))
-                .map(property => `${property}:${chat.style.getPropertyValue(property)}:${chat.style.getPropertyPriority(property)}`).join(';');
-            const key = `${source.clientWidth}:${source.clientHeight}:${viewport?.clientWidth}:${viewport?.clientHeight}:${window.innerWidth}:${window.innerHeight}:${chatAppearance}`;
-            const hoveredNodes = source.querySelectorAll(':hover');
-            const hovered = hoveredNodes[hoveredNodes.length - 1] || null;
-            const focused = source.contains(document.activeElement) ? document.activeElement : null;
-            const dynamic = source.getAnimations?.({ subtree: true }).some(a => a.playState === 'running');
-            let cached = messageSnapshotCache;
-            if (!cached || cached.key !== key || cached.hovered !== hovered || cached.focused !== focused || dynamic) {
-                const geometry = `${source.clientWidth}:${source.clientHeight}:${viewport?.clientWidth}:${viewport?.clientHeight}:${chat.style.cssText}`;
-                const prepared = preparedSnapshot?.source === source && preparedSnapshot.geometry === geometry && !dynamic && !hovered && !focused ? preparedSnapshot : null;
-                const template = prepared?.template || source.cloneNode(true);
-                const styles = prepared?.styles || [];
-                if (!prepared) freezeSnapshotTree(source, template, `${scope}-message`, styles);
-                preparedSnapshot = null;
-                template.style.setProperty('margin', '0 auto', 'important');
-                template.querySelectorAll('style, link[rel="stylesheet"]').forEach(node => node.remove());
-                sanitizeCloneTree(template, true);
-                cached = { template, styles, key, hovered, focused };
-                messageSnapshotCache = dynamic ? null : cached;
-            }
-            rules.push(...cached.styles);
-            return cached.template.cloneNode(true);
-        }
-
-        // A clone leaves #chat and loses ancestor/ID-scoped theme rules. Freeze
-        // the resolved presentation before changing the live page, including
-        // generated decorations; do not copy only a small typography whitelist.
-        function freezeSnapshotTree(source, clone, scope, rules, single = false) {
-            const originals = single ? [source] : [source, ...source.querySelectorAll('*')];
-            const copies = single ? [clone] : [clone, ...clone.querySelectorAll('*')];
-            originals.forEach((original, index) => {
-                const copy = copies[index];
-                if (!copy || !copy.style || /^(SCRIPT|STYLE|LINK)$/.test(original.tagName)) return;
-                const computed = getComputedStyle(original);
-                let css = '';
-                for (let i = 0, len = computed.length; i < len; i++) {
-                    const prop = computed[i];
-                    const val = computed.getPropertyValue(prop);
-                    if (val) css += `${prop}:${val}!important;`;
-                }
-                copy.style.cssText = css + 'animation:none!important;transition:none!important;';
-                const key = single ? scope : `${scope}-${index}`;
-                copy.setAttribute('data-sf-snapshot', key);
-                for (const pseudo of ['::before', '::after', '::marker']) {
-                    if (pseudo === '::marker' && computed.display !== 'list-item') continue;
-                    const style = getComputedStyle(original, pseudo);
-                    if (pseudo !== '::marker' && ['none', 'normal', ''].includes(style.content)) continue;
-                    let pCss = '';
-                    for (let i = 0, len = style.length; i < len; i++) {
-                        const prop = style[i];
-                        const val = style.getPropertyValue(prop);
-                        if (val) pCss += `${prop}:${val}!important;`;
-                    }
-                    rules.push(`[data-sf-snapshot="${key}"]${pseudo}{${pCss}animation:none!important;transition:none!important;}`);
-                }
-            });
-        }
 
         function copyScrollPositions(source, copy) {
-            const blocks = source.querySelectorAll(localScrollers);
+            const srcRoot = getMesText(source) || source;
+            const copyRoot = getMesText(copy) || copy;
+            const blocks = srcRoot.querySelectorAll(localScrollers);
             if (!blocks.length) return;
-            const clones = copy.querySelectorAll(localScrollers);
+            const clones = copyRoot.querySelectorAll(localScrollers);
             blocks.forEach((block, i) => {
                 if (block.scrollTop && clones[i]) clones[i].scrollTop = block.scrollTop;
             });
+        }
+
+        function cloneMessageTextShell(source) {
+            const srcBlock = getViewport(source);
+            const srcText = getMesText(source);
+            if (!srcBlock || !srcText) return source.cloneNode(true);
+            const mClone = source.cloneNode(false);
+            const bClone = srcBlock.cloneNode(false);
+            const tClone = srcText.cloneNode(true);
+            bClone.appendChild(tClone);
+            mClone.appendChild(bClone);
+            return mClone;
         }
 
         function snapshot() {
@@ -2265,47 +2173,74 @@
             leaf.className = 'sf-paper-leaf';
             const cloneChat = document.createElement('div');
             cloneChat.className = 'sf-chat-clone';
-            const scope = `sf${++snapshotSerial}`;
             const frozenRules = [];
 
             const hClone = header.cloneNode(true);
             hClone.className = 'sf-header-clone';
             hClone.querySelector('#sf-heading')?.classList.add('sf-heading-clone');
             hClone.querySelector('#sf-info-btn')?.classList.add('sf-info-btn-clone');
-            if (!settings.fastTurn) freezeSnapshotTree(header, hClone, `${scope}-header`, frozenRules);
             hClone.style.setProperty('margin', '0 auto', 'important');
             sanitizeCloneTree(hClone, true);
 
-            const liveMedia = [...active.querySelectorAll('iframe, canvas, video, object, embed')];
-            const mClone = settings.fastTurn ? active.cloneNode(true) : messageSnapshot(active, scope, frozenRules);
-            const cloneMedia = [...mClone.querySelectorAll('iframe, canvas, video, object, embed')];
-            cloneMedia.forEach((cNode, idx) => {
-                const orig = liveMedia[idx];
-                if (orig) cNode.replaceWith(buildMediaSnapshot(orig));
-                else cNode.remove();
-            });
-            // Resolved styles no longer depend on duplicate IDs or global style
-            // elements, which could otherwise change the live destination page.
-            mClone.querySelectorAll('style, link[rel="stylesheet"]').forEach(node => node.remove());
-            sanitizeCloneTree(mClone, true);
+            const srcText = getMesText(active);
+            const liveMedia = [...(srcText || active).querySelectorAll('iframe, canvas, video, object, embed')];
+            let mClone;
+            let reusedFastClone = false;
+            if (fastCloneCache && fastCloneCache.source === active && !liveMedia.length && !fastCloneCache.node.isConnected) {
+                mClone = fastCloneCache.node;
+                reusedFastClone = true;
+            } else {
+                mClone = cloneMessageTextShell(active);
+            }
+            if (!reusedFastClone) {
+                if (liveMedia.length) {
+                    const cloneMedia = [...mClone.querySelectorAll('iframe, canvas, video, object, embed')];
+                    cloneMedia.forEach((cNode, idx) => {
+                        const orig = liveMedia[idx];
+                        if (orig) cNode.replaceWith(buildMediaSnapshot(orig));
+                        else cNode.remove();
+                    });
+                }
+                mClone.querySelectorAll('style, link[rel="stylesheet"]').forEach(node => node.remove());
+                sanitizeCloneTree(mClone, true);
+                if (!liveMedia.length) fastCloneCache = { source: active, node: mClone };
+            }
 
             const cVp = mClone.querySelector('.mes_block');
             const cText = mClone.querySelector('.mes_block > .mes_text');
-            if (cVp) cVp.scrollLeft = 0;
-            if (cText && offsetPx > 0) {
-                cText.style.setProperty('transform', `translate3d(${-Math.round(offsetPx)}px, 0, 0)`, 'important');
+            if (cVp) {
+                cVp.scrollLeft = 0;
+                cVp.style.setProperty('--sf-vp-w', `${colW}px`);
+            }
+            if (cText) {
+                cText.style.setProperty('--sf-col-w', `${colW}px`);
+                if (srcText) {
+                    const cs = getComputedStyle(srcText);
+                    cText.style.setProperty('font-family', cs.fontFamily, 'important');
+                    cText.style.setProperty('color', cs.color, 'important');
+                    const firstP = srcText.querySelector('p');
+                    if (firstP) {
+                        const indent = getComputedStyle(firstP).textIndent;
+                        if (indent && indent !== '0px') {
+                            frozenRules.push(`.sf-chat-clone .mes_text > p { text-indent: ${indent} !important; }`);
+                        }
+                    }
+                }
+                if (offsetPx > 0) cText.style.setProperty('transform', `translate3d(${-Math.round(offsetPx)}px, 0, 0)`, 'important');
+                else cText.style.removeProperty('transform');
             }
 
             const fClone = footer.cloneNode(true);
             fClone.className = 'sf-footer-clone';
-            if (!settings.fastTurn) freezeSnapshotTree(footer, fClone, `${scope}-footer`, frozenRules);
             fClone.style.setProperty('margin', '0 auto', 'important');
             sanitizeCloneTree(fClone, true);
 
             cloneChat.append(hClone, mClone, fClone);
-            const frozenStyle = document.createElement('style');
-            frozenStyle.textContent = frozenRules.join('\n');
-            layer.appendChild(frozenStyle);
+            if (frozenRules.length) {
+                const frozenStyle = document.createElement('style');
+                frozenStyle.textContent = frozenRules.join('\n');
+                layer.appendChild(frozenStyle);
+            }
             leaf.append(cloneChat);
             layer.append(leaf);
             sheld.appendChild(layer);
@@ -2347,12 +2282,9 @@
                 // See THIRD_PARTY_NOTICES.txt. Only detached snapshots are folded.
                 const back = document.createElement('div');
                 back.className = 'sf-paper-back';
-                const ghost = before.leaf.cloneNode(true);
-                sanitizeCloneTree(ghost, true);
-                ghost.classList.add('sf-paper-ghost');
                 const sheen = document.createElement('div');
                 sheen.className = 'sf-paper-sheen';
-                back.append(ghost, sheen);
+                back.append(sheen);
                 const shadow = document.createElement('div');
                 shadow.className = 'sf-paper-cast';
                 shadow.style.left = '0';
@@ -2360,7 +2292,6 @@
                 shadow.style.height = `${Math.hypot(w, h) * 2}px`;
                 before.layer.prepend(shadow);
                 before.layer.append(back);
-                copyScrollPositions(before.leaf, ghost);
                 let lift = 0;
                 // Anchor the fold at the actual touch height, not a book corner.
                 const cy = interactive && drag
@@ -2539,7 +2470,6 @@
             document.documentElement.classList.toggle('sf-lock', enabled);
             document.body.classList.toggle('sf-reading', enabled);
             if (enabled) {
-                observeSnapshotTheme();
                 lockSheldHeight(false);
                 setTopBar(false);
                 setBotBar(false);
@@ -2549,7 +2479,6 @@
                 sync();
                 requestAnimationFrame(layout);
             } else {
-                snapshotThemeObserver.disconnect();
                 cancelAnimationFrame(frame);
                 cancelAnimationFrame(vpRaf);
                 frame = 0;
@@ -2634,7 +2563,6 @@
             if (enabled && !nativePanelSuspended) syncStatusBarColor(true);
             syncSettingsUI();
             if (enabled) layout();
-            if (enabled) scheduleSnapshotWarmup();
         }
 
         function syncSettingsUI() {
@@ -2647,7 +2575,6 @@
             setDlg.querySelector('[name="accent"]').value = settings.accent || derivePalette(currentBaseBg, settings.ink).accent;
             setDlg.querySelector('[data-act="reset-accent"]').disabled = !settings.accent;
             setDlg.querySelector('[name="hideFloat"]').checked = !!settings.hideFloat;
-            setDlg.querySelector('[name="fastTurn"]').checked = !!settings.fastTurn;
             setDlg.querySelector('[data-out="fontSize"]').textContent = settings.fontSize + 'px';
             setDlg.querySelector('[data-out="lineHeight"]').textContent = settings.lineHeight.toFixed(1);
             setDlg.querySelector('[data-out="sideSpace"]').textContent = settings.sideSpace + 'px';
@@ -2797,15 +2724,10 @@
         }
 
         function openSettings() {
-            if (!setDlg.isConnected) document.body.appendChild(setDlg);
             syncSettingsUI();
             renderBgGrid();
             syncMusicProgress();
-            try {
-                if (!setDlg.open) setDlg.showModal();
-            } catch {
-                try { setDlg.show(); } catch {}
-            }
+            openSheet(setDlg);
         }
 
         setDlg.addEventListener('click', e => {
@@ -2879,20 +2801,6 @@
             setDlg.querySelector(`[name="${k}"]`).addEventListener('input', e => {
                 settings[k] = Number(e.target.value); queueAppearance();
             });
-        });
-        setDlg.querySelector('[name="fastTurn"]').addEventListener('change', e => {
-            cancelTurn();
-            settings.fastTurn = e.target.checked;
-            invalidateSnapshot();
-            if (settings.fastTurn) {
-                snapshotContentObserver.disconnect();
-                snapshotSource = null;
-                clearTimeout(preloadTimer);
-                chat.querySelectorAll('.sf-preload').forEach(el => el.classList.remove('sf-preload'));
-            }
-            saveSettings();
-            applyAppearance();
-            if (!settings.fastTurn) schedulePreloadNeighbor();
         });
         setDlg.querySelector('[name="hideFloat"]').addEventListener('change', e => {
             settings.hideFloat = e.target.checked; saveSettings(); applyAppearance();
@@ -2969,7 +2877,7 @@
             if (!active) return;
             cancelTurn();
             infoMessage = active;
-            if (!infoDlg.open) infoDlg.showModal();
+            openSheet(infoDlg);
             infoDlg.querySelector('.sf-reasoning-box').scrollTop = 0;
             refreshInfo();
             clearInterval(infoTimer);
@@ -3113,7 +3021,7 @@
                 empty.textContent = '当前消息暂无可用操作';
                 list.append(empty);
             }
-            messageMenuDlg.showModal();
+            openSheet(messageMenuDlg);
         }
 
         function finishNativeTools() {
@@ -3180,7 +3088,7 @@
                 button.append(title, preview);
                 return button;
             }));
-            versionsDlg.showModal();
+            openSheet(versionsDlg);
             versionsDlg.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
         }
         versionsDlg.querySelector('[data-close]').addEventListener('click', () => versionsDlg.close());
@@ -3243,8 +3151,9 @@
         function updateLoadBtn() {
             const native = chat.querySelector('#show_more_messages');
             const btn = dirDlg.querySelector('[data-load-earlier]');
+            btn.hidden = !loadingEarlier && !native;
             btn.disabled = loadingEarlier || !native || native.matches(':disabled,[aria-disabled="true"],.disabled');
-            btn.textContent = loadingEarlier ? '正在加载…' : native ? '加载更早的消息' : '已全部加载';
+            btn.textContent = loadingEarlier ? '正在加载…' : '加载更早的消息';
         }
         let deletingChapter = false;
         function revealDirectoryActions(row) {
@@ -3305,7 +3214,7 @@
         function renderDirectory() {
             const list = messages();
             const context = window.SillyTavern?.getContext?.();
-            dirDlg.querySelector('[data-dir-total]').textContent = `共 ${totalChaptersCount(list)} 章`;
+            dirDlg.querySelector('[data-dir-total]').textContent = `共 ${totalChaptersCount(list)} 章 · 左滑编辑/删除`;
             const box = dirDlg.querySelector('.sf-dir-list');
             box.replaceChildren(...list.map(mes => {
                 const btn = document.createElement('button');
@@ -3383,8 +3292,12 @@
         function openDirectory() {
             cancelTurn();
             renderDirectory();
-            if (!dirDlg.open) dirDlg.showModal();
-            dirDlg.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+            openSheet(dirDlg);
+            const cur = dirDlg.querySelector('[aria-current]');
+            if (cur) {
+                try { cur.scrollIntoView({ block: 'center', behavior: 'instant' }); }
+                catch { cur.scrollIntoView({ block: 'center' }); }
+            }
         }
         dirDlg.querySelector('[data-close]').addEventListener('click', () => dirDlg.close());
         dirDlg.querySelector('[data-load-earlier]').addEventListener('click', () => {
@@ -3697,6 +3610,7 @@
                 if (mes) {
                     charCountCache.delete(mes);
                     flowChecked.delete(mes);
+                    if (fastCloneCache?.source === mes) fastCloneCache = null;
                     if (!active || mes === active) needsLayout = true;
                 } else {
                     needsLayout = true;
