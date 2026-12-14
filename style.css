@@ -1623,10 +1623,35 @@ html.sf-lock body.sf-reading #chat > .mes.sf-native-tools :is(#curEditTextarea, 
 #sf-message-menu .sf-message-action-icon svg { display:block; width:18px; height:18px; }
 #sf-message-menu .sf-message-action-label { min-width:0; }
 
-#sf-dir .sf-dir-row { display:grid; grid-template-columns:minmax(0,1fr) 40px; gap:8px; align-items:stretch; }
-#sf-dir .sf-dir-row .sf-dir-item { min-width:0; }
-#sf-dir .sf-dir-edit { display:grid; place-items:center; min-height:44px; padding:8px; border:1px solid var(--sf-border); border-radius:10px; background:var(--sf-ui-card); color:var(--sf-accent); cursor:pointer; }
-#sf-dir .sf-dir-edit svg { width:18px; height:18px; pointer-events:none; }
-#sf-dir .sf-dir-edit:hover { background:var(--sf-accent-soft); }
-#sf-dir .sf-dir-edit:focus-visible { outline:2px solid var(--sf-accent); outline-offset:2px; }
-#sf-dir .sf-dir-edit:disabled { opacity:.35; cursor:default; }
+#sf-dir .sf-dir-row {
+    display:grid;
+    grid-template-columns:100% 44px 44px;
+    gap:8px;
+    flex:none;
+    overflow:clip;
+    --offset:0px;
+}
+#sf-dir .sf-dir-row.is-open { --offset:-104px; }
+#sf-dir .sf-dir-row > button {
+    min-width:0;
+    transform:translateX(var(--drag,var(--offset)));
+    transition:transform .16s ease-out;
+}
+#sf-dir .sf-dir-row[style] > button { transition:none; }
+#sf-dir .sf-dir-item { touch-action:pan-y pinch-zoom; user-select:none; }
+#sf-dir .sf-dir-row > button:not(.sf-dir-item) {
+    display:grid;
+    place-items:center;
+    min-height:44px;
+    padding:8px;
+    border:1px solid var(--sf-border);
+    border-radius:10px;
+    background:var(--sf-ui-card);
+    color:var(--sf-accent);
+    cursor:pointer;
+}
+#sf-dir .sf-dir-row > button.sf-dir-delete { background:#b93838; color:white; }
+#sf-dir .sf-dir-row:not(.is-open):not([style]) > button:not(.sf-dir-item) { visibility:hidden; }
+#sf-dir .sf-dir-row svg { width:19px; height:19px; pointer-events:none; }
+#sf-dir .sf-dir-row button:focus-visible { outline:2px solid currentColor; outline-offset:-4px; }
+#sf-dir .sf-dir-row button:disabled { opacity:.35; cursor:default; }

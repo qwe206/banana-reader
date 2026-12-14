@@ -1419,6 +1419,7 @@
             nativePanelSuspended = suspend;
             if (suspend) {
                 cancelTurn();
+                syncFrameGestures(null);
                 cancelAnimationFrame(frame);
                 frame = 0;
                 activeResizeObs?.disconnect();
@@ -1753,6 +1754,7 @@
         }
 
         function clearReadingMarks() {
+            syncFrameGestures(null);
             invalidateSnapshot();
             snapshotContentObserver.disconnect();
             snapshotSource = null;
@@ -1774,6 +1776,7 @@
 
         function layout() {
             if (!enabled || nativePanelSuspended) return;
+            syncFrameGestures(active);
             const list = messages();
             if (active) {
                 const colW = applyColumnsTo(active);
@@ -2113,7 +2116,7 @@
 
         function turn(dir, interactive = false) {
             if (!enabled || turning) return false;
-            if (isTopOpen() || isBotOpen()) { closeBars(); return false; }
+            if (isTopOpen() || isBotOpen()) closeBars();
 
             const list = messages();
             const tp = totalPagesOf();
@@ -3014,8 +3017,65 @@
             btn.disabled = loadingEarlier || !native || native.matches(':disabled,[aria-disabled="true"],.disabled');
             btn.textContent = loadingEarlier ? '正在加载…' : native ? '加载更早的消息' : '已全部加载';
         }
+        let deletingChapter = false;
+        function revealDirectoryActions(row) {
+            dirDlg.querySelector('.sf-dir-row.is-open')?.classList.remove('is-open');
+            row?.classList.add('is-open');
+        }
+        function bindDirectorySwipe(row, btn) {
+            let start, dragged = false;
+            btn.addEventListener('pointerdown', e => {
+                if (!e.isPrimary || e.button !== 0) return;
+                dragged = false;
+                start = e;
+                btn.setPointerCapture(e.pointerId);
+            });
+            btn.addEventListener('pointermove', e => {
+                if (start?.pointerId !== e.pointerId) return;
+                const dx = e.clientX - start.clientX;
+                const dy = e.clientY - start.clientY;
+                if (!dragged && Math.abs(dy) > Math.max(8, Math.abs(dx))) {
+                    start = null;
+                    return;
+                }
+                if (Math.abs(dx) > 8) dragged = true;
+                if (dragged) {
+                    const initial = row.classList.contains('is-open') ? -104 : 0;
+                    row.style.setProperty('--drag', Math.max(-104, Math.min(0, initial + dx)) + 'px');
+                }
+            });
+            function endDrag() {
+                start = null;
+                row.style.removeProperty('--drag');
+            }
+            btn.addEventListener('pointerup', e => {
+                if (start?.pointerId !== e.pointerId) return;
+                const dx = e.clientX - start.clientX;
+                endDrag();
+                if (Math.abs(dx) >= 32) {
+                    dragged = true;
+                    revealDirectoryActions(dx < 0 ? row : null);
+                }
+            });
+            btn.addEventListener('pointercancel', endDrag);
+            btn.addEventListener('lostpointercapture', endDrag);
+            btn.addEventListener('click', e => {
+                if (dragged && e.detail) e.stopImmediatePropagation();
+                else if (row.classList.contains('is-open')) {
+                    revealDirectoryActions(null);
+                    e.stopImmediatePropagation();
+                }
+            }, true);
+            row.addEventListener('keydown', e => {
+                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                e.preventDefault();
+                btn.focus();
+                revealDirectoryActions(e.key === 'ArrowLeft' ? row : null);
+            });
+        }
         function renderDirectory() {
             const list = messages();
+            const context = window.SillyTavern?.getContext?.();
             dirDlg.querySelector('[data-dir-total]').textContent = `共 ${totalChaptersCount(list)} 章`;
             const box = dirDlg.querySelector('.sf-dir-list');
             box.replaceChildren(...list.map(mes => {
@@ -3048,7 +3108,44 @@
                 edit.disabled = !nativeEdit || nativeEdit.matches(':disabled,[aria-disabled="true"],.disabled');
                 edit.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5L8 21H3v-5Z M13 6l5 5"/></svg>';
                 edit.addEventListener('click', () => openNativeEditor(mes));
-                row.append(btn, edit);
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'sf-dir-delete';
+                remove.dataset.deleteMessage = mes.getAttribute('mesid');
+                remove.title = `删除第 ${chapNum} 章消息`;
+                remove.setAttribute('aria-label', remove.title);
+                remove.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>';
+                const id = chapNum - 1;
+                const message = context?.chat?.[id];
+                remove.disabled = typeof context?.deleteMessage !== 'function' || deletingChapter;
+                remove.addEventListener('click', async () => {
+                    if (deletingChapter) return;
+                    const ctx = window.SillyTavern.getContext();
+                    if (!chat.contains(mes) || mes.getAttribute('mesid') !== String(id) || !message || ctx.chat?.[id] !== message) {
+                        renderDirectory();
+                        return;
+                    }
+                    if (ctx.isGenerating?.() || chat.querySelector('#curEditTextarea, .edit_textarea')) {
+                        window.alert('请先结束生成或编辑，再删除消息。');
+                        return;
+                    }
+                    if (!window.confirm(`确定删除第 ${chapNum} 章的整条消息及其所有版本吗？此操作无法撤销。`)) return;
+                    deletingChapter = true;
+                    remove.disabled = true;
+                    try {
+                        // Delete this message only, including its swipes, via ST's save path.
+                        await ctx.deleteMessage(id, undefined, false, false);
+                    } catch (error) {
+                        window.alert(error.message || '删除失败，请重试');
+                    } finally {
+                        deletingChapter = false;
+                        if (dirDlg.open) renderDirectory();
+                        schedule();
+                    }
+                });
+                btn.setAttribute('aria-description', '左滑或按左方向键显示编辑和删除');
+                bindDirectorySwipe(row, btn);
+                row.append(btn, edit, remove);
                 return row;
             }));
             dirSig = list.map(m => m.getAttribute('mesid')).join(',');
@@ -3189,42 +3286,81 @@
 
         /* ---- 触摸拖拽与点击分区 ---- */
         const INTERACTIVE = 'a,button,input,textarea,select,summary,label,video,audio,iframe,[role="button"],[onclick],[contenteditable="true"]';
+        function ownsGesture(e) {
+            return e.defaultPrevented || e.target.closest(INTERACTIVE + ',[role="slider"],[data-sf-no-turn]') || e.target.isContentEditable;
+        }
         let drag = null, suppressTapUntil = 0;
 
-        chat.addEventListener('touchstart', e => { if (enabled && !e.target.closest(INTERACTIVE)) e.stopPropagation(); }, { passive: true });
-        chat.addEventListener('touchend', e => { if (enabled && !e.target.closest(INTERACTIVE)) e.stopPropagation(); }, { passive: true });
+        // Events in a frame don't bubble to #chat. Keep the live frame in place
+        // until release so it can deliver the whole gesture, even across chapters.
+        const frameBindings = new Map();
+        function syncFrameGestures(mes) {
+            for (const [frame, binding] of frameBindings) {
+                if (mes?.contains(frame) && frame.contentDocument === binding.doc) continue;
+                binding.controller.abort();
+                binding.style.remove();
+                if (drag?.source === binding.doc) drag = null;
+                frameBindings.delete(frame);
+            }
+            for (const frame of mes?.querySelectorAll('.mes_text iframe') || []) {
+                const doc = frame.contentDocument;
+                if (!doc?.head || frameBindings.has(frame)) continue;
+                const controller = new AbortController();
+                const style = doc.createElement('style');
+                style.textContent = 'html, body { touch-action: pan-y pinch-zoom; }';
+                doc.head.append(style);
+                frameBindings.set(frame, { doc, controller, style });
+                const options = { signal: controller.signal, capture: true };
+                doc.addEventListener('pointerdown', beginPageDrag, options);
+                doc.addEventListener('pointermove', movePageDrag, options);
+                doc.addEventListener('pointerup', endDrag, options);
+                doc.addEventListener('pointercancel', endDrag, options);
+                doc.addEventListener('click', e => {
+                    if (ownsGesture(e) || doc.getSelection()?.toString()) return;
+                    const rect = frame.getBoundingClientRect();
+                    pageTap(e, rect.left + frame.clientLeft + e.clientX, rect.top + frame.clientTop + e.clientY);
+                }, { signal: controller.signal });
+            }
+        }
+        chat.addEventListener('load', e => {
+            if (enabled && !nativePanelSuspended && e.target.tagName === 'IFRAME' && active?.contains(e.target)) syncFrameGestures(active);
+        }, true);
+
+        chat.addEventListener('touchstart', e => { if (enabled && !ownsGesture(e)) e.stopPropagation(); }, { passive: true });
+        chat.addEventListener('touchend', e => { if (enabled && !ownsGesture(e)) e.stopPropagation(); }, { passive: true });
         chat.addEventListener('touchmove', e => {
-            if (!enabled) return;
+            if (!enabled || (!drag && ownsGesture(e))) return;
             e.stopPropagation();
             if (drag?.dir && e.cancelable) e.preventDefault();
         }, { passive: false });
 
-        chat.addEventListener('pointerdown', e => {
+        function beginPageDrag(e) {
             if (!enabled || nativePanelSuspended || turning || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
-            if (isTopOpen() || isBotOpen() || Date.now() - lastBarCloseTime < 60) return;
-            if (e.target.closest(INTERACTIVE) || e.target.closest('#sf-info-btn')) return;
+            if (ownsGesture(e) || e.target.closest('#sf-info-btn')) return;
             const rect = chat.getBoundingClientRect();
             if (!rect.width || !rect.height) return;
             drag = {
+                source: e.currentTarget,
                 id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX,
                 lastTime: performance.now(), velocity: 0,
                 width: Math.max(200, rect.width * 0.82), val: 0, dir: 0,
-                noAnim: settings.flipMode === 'none'
+                deferTurn: settings.flipMode === 'none' || e.currentTarget !== chat
             };
-        });
+        }
+        chat.addEventListener('pointerdown', beginPageDrag);
 
-        chat.addEventListener('pointermove', e => {
-            if (!drag || drag.id !== e.pointerId) return;
+        function movePageDrag(e) {
+            if (!drag || drag.source !== e.currentTarget || drag.id !== e.pointerId) return;
             const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
             if (!drag.dir) {
-                if (Math.abs(dy) > Math.abs(dx) * 1.8 && Math.abs(dy) > 22) { drag = null; return; }
+                if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10) { drag = null; return; }
                 if (Math.abs(dx) < 10) return;
                 drag.dir = dx < 0 ? 1 : -1;
-                window.getSelection?.()?.removeAllRanges();
-                if (!drag.noAnim) {
+                e.target.ownerDocument?.getSelection()?.removeAllRanges();
+                if (!drag.deferTurn) {
                     if (!turn(drag.dir, true) || !turning?.dragTo) { drag = null; return; }
                 }
-                try { chat.setPointerCapture(e.pointerId); } catch {}
+                try { (drag.source === chat ? chat : drag.source.documentElement).setPointerCapture(e.pointerId); } catch {}
             }
             const now = performance.now(), dt = now - drag.lastTime;
             if (dt > 4) {
@@ -3234,15 +3370,16 @@
             drag.val = Math.max(0, Math.min(1, -dx * drag.dir / drag.width));
             turning?.dragTo?.(drag.val, dy);
             if (e.cancelable) e.preventDefault();
-        });
+        }
+        chat.addEventListener('pointermove', movePageDrag);
 
         function endDrag(e) {
-            if (!drag || drag.id !== e.pointerId) return;
+            if (!drag || drag.source !== e.currentTarget || drag.id !== e.pointerId) return;
             if (drag.dir) {
                 suppressTapUntil = performance.now() + 90;
                 const flick = performance.now() - drag.lastTime < 90 && drag.velocity >= 0.3 && drag.val >= 0.04;
                 const commit = e.type === 'pointerup' && (drag.val >= 0.18 || flick);
-                if (drag.noAnim) { if (commit) turn(drag.dir, false); }
+                if (drag.deferTurn) { if (commit) turn(drag.dir, false); }
                 else turning?.finish?.(drag.val, commit);
             }
             drag = null;
@@ -3250,26 +3387,26 @@
         chat.addEventListener('pointerup', endDrag);
         chat.addEventListener('pointercancel', endDrag);
 
-        chat.addEventListener('click', e => {
+        chat.addEventListener('click', e => pageTap(e, e.clientX, e.clientY));
+        function pageTap(e, x, y) {
             if (!enabled || nativePanelSuspended || performance.now() < suppressTapUntil || e.target.closest('#sf-info-btn')) return;
-            if (e.target.closest(INTERACTIVE) || window.getSelection?.()?.toString()) {
+            if (ownsGesture(e) || window.getSelection?.()?.toString()) {
                 if (e.target.closest('summary, details')) setTimeout(() => enabled && layout(), 50);
                 return;
             }
-            if (isTopOpen() || isBotOpen()) { closeBars(); return; }
-            if (Date.now() - lastBarCloseTime < 60) return;
-
             const rect = chat.getBoundingClientRect();
-            const py = e.clientY - rect.top;
-            const rx = (e.clientX - rect.left) / rect.width;
+            const py = y - rect.top;
+            const rx = (x - rect.left) / rect.width;
             const topZone = Math.max(76, rect.height * 0.10);
             const botZone = Math.max(82, rect.height * 0.10);
-            if (py <= topZone) setTopBar(true);
+            const sideTap = py > topZone && py < rect.height - botZone && (rx < 0.32 || rx > 0.68);
+            if (sideTap) turn(rx < 0.32 ? -1 : 1);
+            else if (isTopOpen() || isBotOpen()) closeBars();
+            else if (Date.now() - lastBarCloseTime < 60) return;
+            else if (py <= topZone) setTopBar(true);
             else if (py >= rect.height - botZone) setBotBar(true);
-            else if (rx < 0.32) turn(-1);
-            else if (rx > 0.68) turn(1);
             else openSettings();
-        });
+        }
 
         document.addEventListener('click', e => {
             if (!enabled) return;
@@ -3296,7 +3433,8 @@
                 else setEnabled(false);
                 return;
             }
-            if (isTopOpen() || isBotOpen() || hasOpenDrawer()) return;
+            if (hasOpenDrawer()) return;
+            if (e.defaultPrevented || (chat.contains(e.target) && ownsGesture(e))) return;
             if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); turn(-1); }
             else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); turn(1); }
         });
