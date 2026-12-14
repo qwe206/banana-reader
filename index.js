@@ -2213,16 +2213,31 @@
                     const indent = firstP ? getComputedStyle(firstP).textIndent : '';
                     if (indent && indent !== '0px') cText.style.setProperty('--sf-clone-indent', indent);
                     else cText.style.removeProperty('--sf-clone-indent');
-                    for (const [sel, varName] of [
-                        ['q', '--sf-clone-q-color'],
-                        ['em', '--sf-clone-em-color'],
-                        ['strong', '--sf-clone-strong-color'],
-                        ['u', '--sf-clone-u-color']
-                    ]) {
-                        const sample = srcText.querySelector(sel);
-                        const col = sample ? getComputedStyle(sample).color : '';
-                        if (col && col !== cs.color) cText.style.setProperty(varName, col);
-                        else cText.style.removeProperty(varName);
+                    const inlineSel = 'q, em, strong, u, mark, font, a, span';
+                    const srcInlines = srcText.querySelectorAll(inlineSel);
+                    if (srcInlines.length) {
+                        const cloneInlines = cText.querySelectorAll(inlineSel);
+                        const styleByKey = new Map();
+                        for (let i = 0, len = Math.min(srcInlines.length, cloneInlines.length); i < len; i++) {
+                            const orig = srcInlines[i];
+                            const key = `${orig.tagName}|${orig.className}`;
+                            let diff = styleByKey.get(key);
+                            if (diff === undefined) {
+                                const s = getComputedStyle(orig);
+                                const parts = [];
+                                if (s.color && s.color !== cs.color) parts.push(`color:${s.color}!important`);
+                                if (s.backgroundColor && s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundColor !== 'transparent') parts.push(`background-color:${s.backgroundColor}!important`);
+                                if (s.textDecorationLine && s.textDecorationLine !== 'none') parts.push(`text-decoration:${s.textDecoration}!important`);
+                                if (s.borderBottomStyle && s.borderBottomStyle !== 'none' && s.borderBottomWidth !== '0px') parts.push(`border-bottom:${s.borderBottom}!important`);
+                                diff = parts.join(';');
+                                styleByKey.set(key, diff);
+                            }
+                            if (diff) {
+                                const copy = cloneInlines[i];
+                                const cur = copy.getAttribute('style');
+                                copy.style.cssText = cur ? `${cur};${diff}` : diff;
+                            }
+                        }
                     }
                 }
                 if (!liveMedia.length) fastCloneCache = { source: active, node: mClone };
