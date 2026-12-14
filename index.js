@@ -1719,6 +1719,7 @@
                 document.body.classList.remove('sf-top-open');
                 lockSheldHeight(true);
                 lockFormInline(form);
+                if (enabled) updateHeaderFooter();
                 syncBottomDockPos();
                 requestAnimationFrame(syncBottomDockPos);
                 setTimeout(syncBottomDockPos, 60);
@@ -2158,13 +2159,13 @@
             return mClone;
         }
 
-        function snapshot() {
+        function snapshot(cachedColW = 0) {
             const srcVp = getViewport();
             if (!srcVp || !active) return null;
             const rect = chat.getBoundingClientRect();
             if (!rect.width || !rect.height) return null;
 
-            const colW = getExactColWidth() || srcVp.clientWidth || 0;
+            const colW = cachedColW || getExactColWidth() || srcVp.clientWidth || 0;
             const offsetPx = page * (colW + 40);
 
             const layer = document.createElement('div');
@@ -2173,7 +2174,6 @@
             leaf.className = 'sf-paper-leaf';
             const cloneChat = document.createElement('div');
             cloneChat.className = 'sf-chat-clone';
-            const frozenRules = [];
 
             const hClone = header.cloneNode(true);
             hClone.className = 'sf-header-clone';
@@ -2192,6 +2192,8 @@
             } else {
                 mClone = cloneMessageTextShell(active);
             }
+            const cVp = mClone.querySelector('.mes_block');
+            const cText = mClone.querySelector('.mes_block > .mes_text');
             if (!reusedFastClone) {
                 if (liveMedia.length) {
                     const cloneMedia = [...mClone.querySelectorAll('iframe, canvas, video, object, embed')];
@@ -2203,29 +2205,24 @@
                 }
                 mClone.querySelectorAll('style, link[rel="stylesheet"]').forEach(node => node.remove());
                 sanitizeCloneTree(mClone, true);
+                if (cText && srcText) {
+                    const cs = getComputedStyle(srcText);
+                    cText.style.setProperty('font-family', cs.fontFamily, 'important');
+                    cText.style.setProperty('color', cs.color, 'important');
+                    const firstP = srcText.querySelector('p');
+                    const indent = firstP ? getComputedStyle(firstP).textIndent : '';
+                    if (indent && indent !== '0px') cText.style.setProperty('--sf-clone-indent', indent);
+                    else cText.style.removeProperty('--sf-clone-indent');
+                }
                 if (!liveMedia.length) fastCloneCache = { source: active, node: mClone };
             }
 
-            const cVp = mClone.querySelector('.mes_block');
-            const cText = mClone.querySelector('.mes_block > .mes_text');
             if (cVp) {
                 cVp.scrollLeft = 0;
                 cVp.style.setProperty('--sf-vp-w', `${colW}px`);
             }
             if (cText) {
                 cText.style.setProperty('--sf-col-w', `${colW}px`);
-                if (srcText) {
-                    const cs = getComputedStyle(srcText);
-                    cText.style.setProperty('font-family', cs.fontFamily, 'important');
-                    cText.style.setProperty('color', cs.color, 'important');
-                    const firstP = srcText.querySelector('p');
-                    if (firstP) {
-                        const indent = getComputedStyle(firstP).textIndent;
-                        if (indent && indent !== '0px') {
-                            frozenRules.push(`.sf-chat-clone .mes_text > p { text-indent: ${indent} !important; }`);
-                        }
-                    }
-                }
                 if (offsetPx > 0) cText.style.setProperty('transform', `translate3d(${-Math.round(offsetPx)}px, 0, 0)`, 'important');
                 else cText.style.removeProperty('transform');
             }
@@ -2236,46 +2233,54 @@
             sanitizeCloneTree(fClone, true);
 
             cloneChat.append(hClone, mClone, fClone);
-            if (frozenRules.length) {
-                const frozenStyle = document.createElement('style');
-                frozenStyle.textContent = frozenRules.join('\n');
-                layer.appendChild(frozenStyle);
-            }
             leaf.append(cloneChat);
             layer.append(leaf);
             sheld.appendChild(layer);
             copyScrollPositions(active, mClone);
-            return { layer, leaf };
+            return { layer, leaf, w: rect.width, h: rect.height, top: rect.top };
         }
 
         function turn(dir, interactive = false) {
             if (!enabled || turning) return false;
             if (isTopOpen() || isBotOpen()) closeBars();
 
-            const list = messages();
-            const tp = totalPagesOf();
+            const colW = getExactColWidth(active);
+            const tp = totalPagesOf(active, colW);
             const sameCh = page + dir >= 0 && page + dir < tp;
-            const curIdx = list.indexOf(active);
-            if (!sameCh && !list[curIdx + dir]) {
-                if (!interactive) showToast(dir > 0 ? '已是最新一页' : '已是已加载的第一页');
-                return false;
+            let nextChapter = null;
+            if (!sameCh) {
+                const list = messages();
+                const curIdx = list.indexOf(active);
+                nextChapter = list[curIdx + dir] || null;
+                if (!nextChapter) {
+                    if (!interactive) showToast(dir > 0 ? '已是最新一页' : '已是已加载的第一页');
+                    return false;
+                }
             }
 
             const original = { active, page };
             const mode = settings.flipMode;
             const noAnim = mode === 'none';
-            const before = !noAnim ? snapshot() : null;
+            const before = !noAnim ? snapshot(colW) : null;
 
             // 真实 #chat 直接切换到目标页作为底层/入场实况层，动画结束零节点切换、零重绘闪烁
             visibleBlocks.clear();
-            if (sameCh) { page += dir; layout(); }
-            else { const t = list[curIdx + dir]; if (t) selectMessage(t, dir < 0); }
+            if (sameCh) {
+                page += dir;
+                const v = getViewport(active);
+                const stride = (colW || v?.clientWidth || 0) + 40;
+                if (v && stride > 40) v.scrollLeft = page * stride;
+                setText(footRight, `${page + 1} / ${tp}`);
+                scheduleSaveProgress();
+            } else if (nextChapter) {
+                selectMessage(nextChapter, dir < 0);
+            }
 
             if (noAnim || !before) { before?.layer.remove(); return true; }
 
             let paint;
-            const w = before.layer.clientWidth || chat.clientWidth || window.innerWidth;
-            const h = before.layer.clientHeight || chat.clientHeight || window.innerHeight;
+            const w = before.w || window.innerWidth;
+            const h = before.h || window.innerHeight;
 
             if (mode === 'curl') {
                 // Fold geometry inspired by miko0523/paper-book-reader (MIT).
@@ -2295,7 +2300,7 @@
                 let lift = 0;
                 // Anchor the fold at the actual touch height, not a book corner.
                 const cy = interactive && drag
-                    ? Math.max(0, Math.min(h, drag.y - chat.getBoundingClientRect().top))
+                    ? Math.max(0, Math.min(h, drag.y - before.top))
                     : h / 2;
                 const cx = dir > 0 ? w : 0;
                 const clip = (mx, my, nx, ny, sign) => {
