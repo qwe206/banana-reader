@@ -125,6 +125,7 @@
         let nativePanelSuspended = false;
         let nativeMessageSession = null;
         let silentRead = null;
+        let cachedSwipeHtml = null;
         let nativeToolsObserver = null;
         let nativeToolsTimer = 0;
         let active = null;
@@ -1977,6 +1978,104 @@
             }
         }
 
+        function isHostGenerating() {
+            const c = window.SillyTavern?.getContext?.();
+            if (typeof c?.isGenerating === 'function' && c.isGenerating()) return true;
+            if (c?.streamingProcessor && !c.streamingProcessor.isFinished) return true;
+            const stopBtn = document.getElementById('mes_stop');
+            if (stopBtn && stopBtn.style.display !== 'none' && getComputedStyle(stopBtn).display !== 'none') return true;
+            return false;
+        }
+
+        function attachSilentMonitor(liveMes, proxyMes, mesid, prevSwipesLen, prevSwipeId, previewSwipeId, alreadyGenerating) {
+            const startedAt = Date.now();
+            let lastLiveLen = (getMesText(liveMes)?.textContent || '').length;
+            let idleTicks = 0;
+            silentRead = {
+                liveMes, proxyMes, mesid, prevSwipesLen, prevSwipeId, previewSwipeId,
+                sawGenerating: alreadyGenerating || isHostGenerating(),
+                status: 'generating',
+                pollTimer: 0
+            };
+            silentPill.classList.remove('is-ready');
+            setText(silentPill.querySelector('.sf-silent-text'), '正在静默生成下一条…');
+            silentPill.hidden = false;
+            silentRead.pollTimer = setInterval(() => {
+                if (!silentRead) return;
+                if (!silentRead.liveMes.isConnected) { exitSilentRead(false); return; }
+                const ctx = window.SillyTavern?.getContext?.();
+                const msg = ctx?.chat?.[silentRead.mesid];
+                const curLen = msg?.swipes?.length || 1;
+                const curId = msg?.swipe_id ?? 0;
+                const generating = isHostGenerating();
+                const liveTextLen = (getMesText(silentRead.liveMes)?.textContent || '').length;
+                if (liveTextLen !== lastLiveLen) {
+                    lastLiveLen = liveTextLen;
+                    idleTicks = 0;
+                    silentRead.sawGenerating = true;
+                } else if (!generating) {
+                    idleTicks++;
+                } else {
+                    idleTicks = 0;
+                }
+                if (generating || curLen > silentRead.prevSwipesLen || curId !== silentRead.prevSwipeId) {
+                    silentRead.sawGenerating = true;
+                }
+                const elapsed = Date.now() - startedAt;
+                // Only use polling as a late fallback if GENERATION_ENDED wasn't emitted:
+                // require not generating AND text unchanged for >= 3s (5 ticks * 600ms).
+                if (silentRead.sawGenerating && !generating && idleTicks >= 5) {
+                    markSilentReady();
+                } else if (!silentRead.sawGenerating && !generating && elapsed >= 6000) {
+                    exitSilentRead(true);
+                    showToast('未检测到新版本生成，已切回当前楼层');
+                }
+            }, 600);
+        }
+
+        function openSilentPreview(liveMes, targetSwipeId) {
+            if (!liveMes?.isConnected) return;
+            const mesid = Number(liveMes.getAttribute('mesid'));
+            const ctx = window.SillyTavern?.getContext?.();
+            const msg = ctx?.chat?.[mesid];
+            const rawText = msg?.swipes?.[targetSwipeId];
+            if (rawText == null) return;
+
+            const proxyMes = cloneMessageTextShell(liveMes);
+            proxyMes.removeAttribute('mesid');
+            proxyMes.setAttribute('data-sf-proxy', '1');
+            proxyMes.classList.add('sf-active', 'sf-silent-proxy');
+            proxyMes.classList.remove('sf-preload', 'sf-native-tools', 'sf-silent-live');
+            const pText = getMesText(proxyMes);
+            if (pText) {
+                if (cachedSwipeHtml && cachedSwipeHtml.mesid === mesid && cachedSwipeHtml.swipeId === targetSwipeId && cachedSwipeHtml.html) {
+                    pText.innerHTML = cachedSwipeHtml.html;
+                } else if (typeof ctx?.messageFormatting === 'function') {
+                    const chName = msg.name || liveMes.getAttribute('ch_name') || '';
+                    pText.innerHTML = ctx.messageFormatting(String(rawText), chName, !!msg.is_system, !!msg.is_user, mesid);
+                } else {
+                    pText.replaceChildren(...String(rawText).split(/\n+/).map(line => {
+                        const p = document.createElement('p');
+                        p.textContent = line;
+                        return p;
+                    }));
+                }
+            }
+            sanitizeCloneTree(proxyMes, true);
+
+            if (silentRead) exitSilentRead(false);
+            cancelTurn();
+            liveMes.classList.remove('sf-active', 'sf-preload');
+            liveMes.classList.add('sf-silent-live');
+            liveMes.before(proxyMes);
+            active = proxyMes;
+            page = 0;
+            attachSilentMonitor(liveMes, proxyMes, mesid, msg.swipes.length, msg.swipe_id ?? 0, targetSwipeId, true);
+            if (!isHostGenerating()) markSilentReady();
+            layout();
+            showToast(`已切回版本 ${targetSwipeId + 1} 阅读，后台继续生成`);
+        }
+
         function startSilentSwipe(liveMes, nativeBtn) {
             if (!liveMes?.isConnected || !nativeBtn) return;
             if (silentRead) exitSilentRead(false);
@@ -1987,6 +2086,8 @@
             const prevSwipeId = ctx0?.chat?.[mesid]?.swipe_id ?? 0;
 
             // 1. Capture the current version BEFORE triggering ST's swipe.
+            const liveHtml = getMesText(liveMes)?.innerHTML || '';
+            cachedSwipeHtml = { mesid, swipeId: prevSwipeId, html: liveHtml };
             const proxyMes = cloneMessageTextShell(liveMes);
             proxyMes.removeAttribute('mesid');
             proxyMes.setAttribute('data-sf-proxy', '1');
@@ -2005,35 +2106,7 @@
             liveMes.before(proxyMes);
             active = proxyMes;
             page = savedPage;
-            const startedAt = Date.now();
-            silentRead = {
-                liveMes, proxyMes, mesid, prevSwipesLen, prevSwipeId,
-                sawGenerating: Boolean(ctx0?.isGenerating?.()),
-                status: 'generating',
-                pollTimer: 0
-            };
-            silentPill.classList.remove('is-ready');
-            setText(silentPill.querySelector('.sf-silent-text'), '正在静默生成下一条…');
-            silentPill.hidden = false;
-            silentRead.pollTimer = setInterval(() => {
-                if (!silentRead) return;
-                if (!silentRead.liveMes.isConnected) { exitSilentRead(false); return; }
-                const ctx = window.SillyTavern?.getContext?.();
-                const msg = ctx?.chat?.[silentRead.mesid];
-                const curLen = msg?.swipes?.length || 1;
-                const curId = msg?.swipe_id ?? 0;
-                const generating = Boolean(ctx?.isGenerating?.());
-                if (generating || curLen > silentRead.prevSwipesLen || curId !== silentRead.prevSwipeId) {
-                    silentRead.sawGenerating = true;
-                }
-                const elapsed = Date.now() - startedAt;
-                if (silentRead.sawGenerating && !generating && elapsed >= 800) {
-                    markSilentReady();
-                } else if (!silentRead.sawGenerating && !generating && elapsed >= 4500) {
-                    exitSilentRead(true);
-                    showToast('未检测到新版本生成，已切回当前楼层');
-                }
-            }, 600);
+            attachSilentMonitor(liveMes, proxyMes, mesid, prevSwipesLen, prevSwipeId, prevSwipeId, false);
             layout();
             showToast('正在后台静默生成下一条，可继续阅读当前版本');
         }
@@ -2619,6 +2692,7 @@
             if (!enabled) {
                 flushProgress();
                 exitSilentRead(false);
+                cachedSwipeHtml = null;
                 nativeMessageSession = null;
                 nativeReturn.hidden = true;
                 messageMenuDlg.close();
@@ -3248,18 +3322,28 @@
             versionSession = { chat: ctx.chat, id, msg };
             versionBusy = false;
             const swipes = msg.swipes?.length ? msg.swipes : [msg.mes || getMesText(mes)?.textContent || ''];
-            setText(versionsDlg.querySelector('[data-version-status]'), `共 ${swipes.length} 个版本，点击摘要切换`);
+            const generating = isHostGenerating();
+            const liveSwipeId = msg.swipe_id ?? 0;
+            const viewingSwipeId = silentRead && silentRead.mesid === id && silentRead.previewSwipeId != null ? silentRead.previewSwipeId : liveSwipeId;
+            setText(
+                versionsDlg.querySelector('[data-version-status]'),
+                generating ? `共 ${swipes.length} 个版本 · 生成中，点旧版本可静默阅读` : `共 ${swipes.length} 个版本，点击摘要切换`
+            );
             versionsDlg.querySelector('.sf-dir-list').replaceChildren(...swipes.map((text, index) => {
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'sf-dir-item';
                 button.dataset.version = String(index);
-                const current = index === (msg.swipe_id ?? 0);
-                if (current) button.setAttribute('aria-current', 'page');
+                const isViewing = index === viewingSwipeId;
+                const isLive = index === liveSwipeId;
+                if (isViewing) button.setAttribute('aria-current', 'page');
                 const title = document.createElement('strong');
-                title.textContent = `版本 ${index + 1}${current ? ' · 当前' : ''}`;
+                let badge = '';
+                if (generating && isLive) badge = isViewing ? ' · 生成中（当前）' : ' · 生成中';
+                else if (isViewing) badge = ' · 当前';
+                title.textContent = `版本 ${index + 1}${badge}`;
                 const preview = document.createElement('span');
-                preview.textContent = versionPreview(current ? msg.mes || text : text);
+                preview.textContent = versionPreview(isLive ? msg.mes || text : text);
                 button.append(title, preview);
                 return button;
             }));
@@ -3275,8 +3359,25 @@
             const target = Number(button.dataset.version);
             const valid = () => enabled && versionSession === session && window.SillyTavern?.getContext?.()?.chat === session.chat && session.chat[session.id] === session.msg;
             if (!valid()) { versionsDlg.close(); return; }
-            if (target === (session.msg.swipe_id ?? 0)) { versionsDlg.close(); return; }
             if (!Number.isInteger(target) || target < 0 || target >= (session.msg.swipes?.length || 0)) return;
+            const liveSwipeId = session.msg.swipe_id ?? 0;
+            if (isHostGenerating()) {
+                versionsDlg.close();
+                messageMenuDlg.close();
+                if (target === liveSwipeId) {
+                    if (silentRead) exitSilentRead(true);
+                } else {
+                    const liveMes = silentRead?.mesid === session.id ? silentRead.liveMes : messages().find(m => Number(m.getAttribute('mesid')) === session.id);
+                    if (liveMes) openSilentPreview(liveMes, target);
+                }
+                return;
+            }
+            if (target === liveSwipeId) {
+                versionsDlg.close();
+                if (silentRead && silentRead.mesid === session.id) exitSilentRead(true);
+                return;
+            }
+            if (silentRead) exitSilentRead(false);
             versionBusy = true;
             versionsDlg.querySelectorAll('[data-version]').forEach(b => b.disabled = true);
             const status = versionsDlg.querySelector('[data-version-status]');
