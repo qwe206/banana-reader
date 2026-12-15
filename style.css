@@ -1196,6 +1196,18 @@ dialog.sf-sheet *::after {
     opacity: 1;
     transform: translate(-50%, 0);
 }
+body.sf-reading #chat > .mes.sf-silent-live {
+    display: block !important;
+    position: fixed !important;
+    left: -99999px !important;
+    top: 0 !important;
+    width: 1px !important;
+    height: 1px !important;
+    overflow: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+    visibility: hidden !important;
+}
 #sf-silent-pill {
     position: fixed !important;
     left: 50% !important;

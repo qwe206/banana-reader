@@ -1966,6 +1966,7 @@
             silentRead = null;
             silentPill.hidden = true;
             silentPill.classList.remove('is-ready');
+            liveMes?.classList.remove('sf-silent-live');
             styledMessages.delete(proxyMes);
             if (fastCloneCache?.source === proxyMes) fastCloneCache = null;
             if (active === proxyMes) active = null;
@@ -1981,34 +1982,60 @@
             if (silentRead) exitSilentRead(false);
             const savedPage = page;
             const mesid = Number(liveMes.getAttribute('mesid'));
+            const ctx0 = window.SillyTavern?.getContext?.();
+            const prevSwipesLen = ctx0?.chat?.[mesid]?.swipes?.length || 1;
+            const prevSwipeId = ctx0?.chat?.[mesid]?.swipe_id ?? 0;
+
+            // 1. Capture the current version BEFORE triggering ST's swipe.
             const proxyMes = cloneMessageTextShell(liveMes);
             proxyMes.removeAttribute('mesid');
             proxyMes.setAttribute('data-sf-proxy', '1');
             proxyMes.classList.add('sf-active', 'sf-silent-proxy');
-            proxyMes.classList.remove('sf-preload', 'sf-native-tools');
+            proxyMes.classList.remove('sf-preload', 'sf-native-tools', 'sf-silent-live');
             sanitizeCloneTree(proxyMes, true);
+
+            // 2. Trigger ST's swipe while liveMes is STILL active, visible, and last in #chat.
+            cancelTurn();
+            nativeBtn.click();
+
+            // 3. Synchronously swap liveMes off-screen and place proxyMes BEFORE liveMes
+            //    so liveMes stays the last .mes in #chat and streams undisturbed.
             liveMes.classList.remove('sf-active', 'sf-preload');
-            liveMes.after(proxyMes);
+            liveMes.classList.add('sf-silent-live');
+            liveMes.before(proxyMes);
             active = proxyMes;
             page = savedPage;
             const startedAt = Date.now();
-            silentRead = { liveMes, proxyMes, mesid, status: 'generating', pollTimer: 0 };
+            silentRead = {
+                liveMes, proxyMes, mesid, prevSwipesLen, prevSwipeId,
+                sawGenerating: Boolean(ctx0?.isGenerating?.()),
+                status: 'generating',
+                pollTimer: 0
+            };
             silentPill.classList.remove('is-ready');
             setText(silentPill.querySelector('.sf-silent-text'), '正在静默生成下一条…');
             silentPill.hidden = false;
             silentRead.pollTimer = setInterval(() => {
                 if (!silentRead) return;
                 if (!silentRead.liveMes.isConnected) { exitSilentRead(false); return; }
-                if (Date.now() - startedAt < 1500) return;
                 const ctx = window.SillyTavern?.getContext?.();
-                if (ctx && typeof ctx.isGenerating === 'function' && !ctx.isGenerating()) {
-                    markSilentReady();
+                const msg = ctx?.chat?.[silentRead.mesid];
+                const curLen = msg?.swipes?.length || 1;
+                const curId = msg?.swipe_id ?? 0;
+                const generating = Boolean(ctx?.isGenerating?.());
+                if (generating || curLen > silentRead.prevSwipesLen || curId !== silentRead.prevSwipeId) {
+                    silentRead.sawGenerating = true;
                 }
-            }, 900);
-            cancelTurn();
+                const elapsed = Date.now() - startedAt;
+                if (silentRead.sawGenerating && !generating && elapsed >= 800) {
+                    markSilentReady();
+                } else if (!silentRead.sawGenerating && !generating && elapsed >= 4500) {
+                    exitSilentRead(true);
+                    showToast('未检测到新版本生成，已切回当前楼层');
+                }
+            }, 600);
             layout();
             showToast('正在后台静默生成下一条，可继续阅读当前版本');
-            nativeBtn.click();
         }
 
         function updateHeaderFooter(list = messages(), cachedTp = null) {
@@ -3806,9 +3833,12 @@
                     cancelTurn(); page = 0; schedule();
                 }
             });
+            if (et.GENERATION_STARTED) es.on(et.GENERATION_STARTED, () => {
+                if (silentRead) silentRead.sawGenerating = true;
+            });
             ['GENERATION_ENDED', 'GENERATION_STOPPED'].forEach(ev => {
                 if (et[ev]) es.on(et[ev], () => {
-                    if (silentRead) markSilentReady();
+                    if (silentRead && silentRead.sawGenerating) markSilentReady();
                     if (enabled) schedule();
                 });
             });
