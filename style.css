@@ -1196,6 +1196,53 @@ dialog.sf-sheet *::after {
     opacity: 1;
     transform: translate(-50%, 0);
 }
+#sf-silent-pill {
+    position: fixed !important;
+    left: 50% !important;
+    bottom: calc(var(--sf-sab, 0px) + max(38px, var(--sf-bottom-space, 18px) + 20px)) !important;
+    transform: translateX(-50%);
+    z-index: 95;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--sf-border-strong, rgba(74, 93, 112, 0.36));
+    background: color-mix(in srgb, var(--sf-ui-bg, #d4dae0) 94%, transparent);
+    color: var(--sf-ui-fg, #2d3540);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+#sf-silent-pill[hidden],
+body:not(.sf-reading) #sf-silent-pill,
+body.sf-bot-open #sf-silent-pill {
+    display: none !important;
+}
+#sf-silent-pill .sf-silent-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--sf-accent, #4a5d70);
+    animation: sf-silent-pulse 1.2s ease-in-out infinite;
+}
+#sf-silent-pill.is-ready {
+    background: var(--sf-accent, #4a5d70);
+    color: var(--sf-accent-fg, #ffffff);
+    border-color: transparent;
+}
+#sf-silent-pill.is-ready .sf-silent-dot {
+    background: currentColor;
+    animation: none;
+}
+@keyframes sf-silent-pulse {
+    0%, 100% { opacity: 0.35; transform: scale(0.85); }
+    50% { opacity: 1; transform: scale(1.1); }
+}
 
 /* Music and compact drawer layout; colors inherit the reader palette. */
 .sf-accent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; margin: 10px 0 8px; }

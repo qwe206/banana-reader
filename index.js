@@ -124,6 +124,7 @@
         let enabled = false;
         let nativePanelSuspended = false;
         let nativeMessageSession = null;
+        let silentRead = null;
         let nativeToolsObserver = null;
         let nativeToolsTimer = 0;
         let active = null;
@@ -1491,6 +1492,17 @@
         nativeReturn.hidden = true;
         document.body.appendChild(nativeReturn);
 
+        const silentPill = document.createElement('button');
+        silentPill.id = 'sf-silent-pill';
+        silentPill.type = 'button';
+        silentPill.hidden = true;
+        silentPill.innerHTML = '<span class="sf-silent-dot" aria-hidden="true"></span><span class="sf-silent-text"></span>';
+        silentPill.addEventListener('click', e => {
+            e.stopPropagation();
+            if (silentRead) exitSilentRead(true);
+        });
+        document.body.appendChild(silentPill);
+
         /* ---- 章节目录抽屉 ---- */
         const dirDlg = document.createElement('dialog');
         dirDlg.id = 'sf-dir';
@@ -1937,6 +1949,68 @@
             return `第${chapNum}/${totalChap}章，第${p}/${tp}页`;
         }
 
+        function markSilentReady() {
+            if (!silentRead || silentRead.status === 'ready') return;
+            silentRead.status = 'ready';
+            clearInterval(silentRead.pollTimer);
+            silentRead.pollTimer = 0;
+            silentPill.classList.add('is-ready');
+            setText(silentPill.querySelector('.sf-silent-text'), '新版本已就绪 · 点击查看');
+            if (enabled) showToast('新版本已生成');
+        }
+
+        function exitSilentRead(switchToLive = false) {
+            if (!silentRead) return;
+            const { liveMes, proxyMes, pollTimer } = silentRead;
+            clearInterval(pollTimer);
+            silentRead = null;
+            silentPill.hidden = true;
+            silentPill.classList.remove('is-ready');
+            styledMessages.delete(proxyMes);
+            if (fastCloneCache?.source === proxyMes) fastCloneCache = null;
+            if (active === proxyMes) active = null;
+            proxyMes.remove();
+            if (switchToLive && enabled && liveMes?.isConnected) {
+                cancelTurn();
+                selectMessage(liveMes, false, 0);
+            }
+        }
+
+        function startSilentSwipe(liveMes, nativeBtn) {
+            if (!liveMes?.isConnected || !nativeBtn) return;
+            if (silentRead) exitSilentRead(false);
+            const savedPage = page;
+            const mesid = Number(liveMes.getAttribute('mesid'));
+            const proxyMes = cloneMessageTextShell(liveMes);
+            proxyMes.removeAttribute('mesid');
+            proxyMes.setAttribute('data-sf-proxy', '1');
+            proxyMes.classList.add('sf-active', 'sf-silent-proxy');
+            proxyMes.classList.remove('sf-preload', 'sf-native-tools');
+            sanitizeCloneTree(proxyMes, true);
+            liveMes.classList.remove('sf-active', 'sf-preload');
+            liveMes.after(proxyMes);
+            active = proxyMes;
+            page = savedPage;
+            const startedAt = Date.now();
+            silentRead = { liveMes, proxyMes, mesid, status: 'generating', pollTimer: 0 };
+            silentPill.classList.remove('is-ready');
+            setText(silentPill.querySelector('.sf-silent-text'), '正在静默生成下一条…');
+            silentPill.hidden = false;
+            silentRead.pollTimer = setInterval(() => {
+                if (!silentRead) return;
+                if (!silentRead.liveMes.isConnected) { exitSilentRead(false); return; }
+                if (Date.now() - startedAt < 1500) return;
+                const ctx = window.SillyTavern?.getContext?.();
+                if (ctx && typeof ctx.isGenerating === 'function' && !ctx.isGenerating()) {
+                    markSilentReady();
+                }
+            }, 900);
+            cancelTurn();
+            layout();
+            showToast('正在后台静默生成下一条，可继续阅读当前版本');
+            nativeBtn.click();
+        }
+
         function updateHeaderFooter(list = messages(), cachedTp = null) {
             if (!active) {
                 setText(heading, '大番茄🍅');
@@ -1944,10 +2018,11 @@
                 setText(footRight, '');
                 return;
             }
+            const refMes = silentRead && active === silentRead.proxyMes ? silentRead.liveMes : active;
             const ctx = window.SillyTavern?.getContext?.();
             const ch = ctx?.characters?.[ctx.characterId];
-            const cardName = ch?.name || ch?.data?.name || ctx?.name2 || active.getAttribute('ch_name') || '';
-            const chapNum = (Number(active.getAttribute('mesid')) || 0) + 1;
+            const cardName = ch?.name || ch?.data?.name || ctx?.name2 || refMes.getAttribute('ch_name') || '';
+            const chapNum = (Number(refMes.getAttribute('mesid')) || 0) + 1;
             setText(heading, cardName ? `第 ${chapNum} 章 · ${cardName}` : `第 ${chapNum} 章`);
 
             const tp = cachedTp ?? totalPagesOf(active);
@@ -1955,7 +2030,7 @@
             setText(footLeft, len ? `${len.toLocaleString()} 字` : '');
             setText(footRight, `${page + 1} / ${tp}`);
 
-            const idx = list.indexOf(active);
+            const idx = list.indexOf(refMes);
             const prog = dock.querySelector('#sf-prog');
             const chapTxt = dock.querySelector('#sf-dock-chap');
             const maxStr = String(Math.max(0, list.length - 1));
@@ -1964,13 +2039,14 @@
             if (prog.disabled !== progressDisabled) prog.disabled = progressDisabled;
             if (!seeking && idx >= 0) prog.value = String(idx);
             if (!seeking) {
-                const progressText = formatDockProgress(active, page, list, tp);
+                const progressText = formatDockProgress(refMes, page, list, tp);
                 setText(chapTxt, progressText);
                 prog.setAttribute('aria-valuetext', progressText);
             }
         }
 
         function clearReadingMarks() {
+            exitSilentRead(false);
             visibleBlocks.clear();
             syncFrameGestures(null);
             invalidateSnapshot();
@@ -2020,6 +2096,7 @@
         }
 
         function selectMessage(el, goLast = false, initialPage = 0) {
+            if (silentRead && el !== silentRead.proxyMes) exitSilentRead(false);
             if (active && active !== el) {
                 active.classList.remove('sf-active');
                 const oldV = getViewport(active);
@@ -2275,12 +2352,30 @@
             const sameCh = page + dir >= 0 && page + dir < tp;
             let nextChapter = null;
             if (!sameCh) {
-                const list = messages();
-                const curIdx = list.indexOf(active);
-                nextChapter = list[curIdx + dir] || null;
-                if (!nextChapter) {
-                    if (!interactive) showToast(dir > 0 ? '已是最新一页' : '已是已加载的第一页');
-                    return false;
+                if (silentRead && active === silentRead.proxyMes) {
+                    if (dir > 0) {
+                        if (silentRead.status === 'ready' && silentRead.liveMes.isConnected) {
+                            exitSilentRead(true);
+                            return true;
+                        }
+                        if (!interactive) showToast('新版本仍在静默生成中，点击下方提示可切回实时查看');
+                        return false;
+                    }
+                    const list = messages();
+                    const liveIdx = list.indexOf(silentRead.liveMes);
+                    nextChapter = liveIdx > 0 ? list[liveIdx - 1] : null;
+                    if (!nextChapter) {
+                        if (!interactive) showToast('已是已加载的第一页');
+                        return false;
+                    }
+                } else {
+                    const list = messages();
+                    const curIdx = list.indexOf(active);
+                    nextChapter = list[curIdx + dir] || null;
+                    if (!nextChapter) {
+                        if (!interactive) showToast(dir > 0 ? '已是最新一页' : '已是已加载的第一页');
+                        return false;
+                    }
                 }
             }
 
@@ -2464,6 +2559,10 @@
             if (chat.lastElementChild !== footer) chat.append(footer);
             const list = messages();
             if (!list.length) { active = null; updateHeaderFooter(); return; }
+            if (silentRead && active === silentRead.proxyMes && silentRead.liveMes.isConnected && silentRead.proxyMes.isConnected) {
+                layout();
+                return;
+            }
             if (!active || !list.includes(active)) {
                 cancelTurn();
                 // The host may replace a message node while rendering a reply.
@@ -2492,6 +2591,7 @@
             enabled = !!val;
             if (!enabled) {
                 flushProgress();
+                exitSilentRead(false);
                 nativeMessageSession = null;
                 nativeReturn.hidden = true;
                 messageMenuDlg.close();
@@ -2907,7 +3007,7 @@
             e.stopPropagation();
             if (!active) return;
             cancelTurn();
-            infoMessage = active;
+            infoMessage = silentRead && active === silentRead.proxyMes ? silentRead.liveMes : active;
             openSheet(infoDlg);
             infoDlg.querySelector('.sf-reasoning-box').scrollTop = 0;
             refreshInfo();
@@ -2936,7 +3036,24 @@
             const sw = e.target.closest('[data-sw]');
             if (sw && infoMessage) {
                 const native = infoMessage.querySelector('.swipe_' + sw.dataset.sw);
-                if (native) { infoDlg.close(); cancelTurn(); page = 0; native.click(); schedule(); }
+                if (native) {
+                    const ctx = window.SillyTavern?.getContext?.();
+                    const mesId = Number(infoMessage.getAttribute('mesid'));
+                    const msg = ctx?.chat?.[mesId];
+                    const swIdx = msg?.swipe_id ?? 0;
+                    const swTot = Math.max(1, msg?.swipes?.length || 1);
+                    const willGenerate = sw.dataset.sw === 'right' && swIdx + 1 >= swTot;
+                    infoDlg.close();
+                    if (willGenerate && !silentRead && !ctx?.isGenerating?.() && infoMessage === active) {
+                        startSilentSwipe(infoMessage, native);
+                    } else {
+                        if (silentRead) exitSilentRead(false);
+                        cancelTurn();
+                        page = 0;
+                        native.click();
+                        schedule();
+                    }
+                }
                 return;
             }
 
@@ -3684,11 +3801,18 @@
                 if (enabled) schedule();
             });
             if (et.MESSAGE_SWIPED) es.on(et.MESSAGE_SWIPED, id => {
+                if (silentRead && Number(id) === silentRead.mesid) return;
                 if (enabled && active && Number(active.getAttribute('mesid')) === Number(id)) {
                     cancelTurn(); page = 0; schedule();
                 }
             });
-            ['MESSAGE_UPDATED', 'MESSAGE_RECEIVED', 'GENERATION_ENDED'].forEach(ev => {
+            ['GENERATION_ENDED', 'GENERATION_STOPPED'].forEach(ev => {
+                if (et[ev]) es.on(et[ev], () => {
+                    if (silentRead) markSilentReady();
+                    if (enabled) schedule();
+                });
+            });
+            ['MESSAGE_UPDATED', 'MESSAGE_RECEIVED'].forEach(ev => {
                 if (et[ev]) es.on(et[ev], () => { if (enabled) schedule(); });
             });
         }
