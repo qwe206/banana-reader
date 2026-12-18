@@ -3286,7 +3286,7 @@
             const check = (deadline = false) => {
                 if (nativeMessageSession !== mes) return;
                 if (!enabled || !mes.isConnected) { finishNativeTools(); return; }
-                const editor = mes.querySelector('#curEditTextarea, .edit_textarea');
+                const editor = mes.querySelector('#curEditTextarea, .edit_textarea, .mes_reasoning_details textarea');
                 const hasEditor = !!editor;
                 const hasMenu = visible(mes.querySelector('.extraMesButtons'));
                 if (hasEditor) sawEditor = true;
@@ -3301,7 +3301,7 @@
             nativeToolsTimer = setTimeout(() => check(true), 1500);
         }
         nativeReturn.addEventListener('click', () => {
-            if (nativeMessageSession?.querySelector('#curEditTextarea, .edit_textarea')) {
+            if (nativeMessageSession?.querySelector('#curEditTextarea, .edit_textarea, .mes_reasoning_details textarea')) {
                 showToast('请先保存或取消消息编辑');
                 return;
             }

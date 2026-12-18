@@ -227,7 +227,7 @@ body.sf-reading :is(#chat, .sf-chat-clone) .mes:is(.sf-active, .sf-preload):not(
     display: none !important;
 }
 
-body.sf-reading :is(#chat, .sf-chat-clone) :is(.mes_reasoning_details, .mes_reasoning_header, .mes_reasoning_content) {
+body.sf-reading :is(#chat, .sf-chat-clone) .mes:not(.sf-native-tools) :is(.mes_reasoning_details, .mes_reasoning_header, .mes_reasoning_content) {
     display: none !important;
 }
 
@@ -1655,6 +1655,52 @@ html.sf-lock body.sf-reading #chat > .mes.sf-native-tools :is(.mes_block, .ch_na
 }
 html.sf-lock body.sf-reading #chat > .mes.sf-native-tools :is(.avatar, .mesIDDisplay, .mes_timer, .tokenCounterDisplay, .timestamp, .name_text) {
     display: none !important;
+}
+html.sf-lock body.sf-reading #chat > .mes.sf-native-tools .mes_reasoning_details {
+    display: block !important;
+    position: static !important;
+    margin: 10px 0 !important;
+    padding: 8px 10px !important;
+    border: 1px solid var(--sf-border) !important;
+    border-radius: 8px !important;
+    background: var(--sf-ui-card) !important;
+    color: var(--sf-ui-fg) !important;
+    max-height: none !important;
+    overflow: visible !important;
+}
+html.sf-lock body.sf-reading #chat > .mes.sf-native-tools .mes_reasoning_header {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    color: var(--sf-ui-fg) !important;
+    cursor: pointer !important;
+}
+html.sf-lock body.sf-reading #chat > .mes.sf-native-tools .mes_reasoning_content {
+    display: block !important;
+    margin-top: 8px !important;
+    color: var(--sf-ui-fg) !important;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+html.sf-lock body.sf-reading #chat > .mes.sf-native-tools :is(.mes_reasoning_details textarea, textarea.mes_reasoning_content, .mes_edit_reasoning) {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    min-height: 110px !important;
+    max-height: 36dvh !important;
+    margin: 8px 0 4px !important;
+    padding: 10px !important;
+    overflow: auto !important;
+    resize: vertical;
+    border: 1px solid var(--sf-border) !important;
+    border-radius: 8px !important;
+    background: var(--sf-ui-bg) !important;
+    color: var(--sf-ui-fg) !important;
+    font-size: 14px !important;
+    line-height: 1.55 !important;
+    text-indent: 0 !important;
+    box-sizing: border-box !important;
 }
 html.sf-lock body.sf-reading #chat > .mes.sf-native-tools :is(#curEditTextarea, .edit_textarea) {
     display: block !important;
