@@ -1459,7 +1459,12 @@
                 <div class="sf-meta-card"><dt>Token</dt><dd data-tokens>暂无</dd></div>
                 <div class="sf-meta-card"><dt>版本</dt><dd><button type="button" class="sf-swipe-quick" data-swipe disabled aria-label="只有一个版本">1 / 1</button></dd></div>
             </dl>
-            <div class="sf-reasoning-head"><span>思维链</span><small data-state></small></div>
+            <div class="sf-reasoning-head">
+                <span class="sf-reasoning-title">思维链<small data-state></small></span>
+                <div class="sf-reasoning-actions">
+                    <button type="button" class="sf-reasoning-act" data-edit-reasoning>编辑</button>
+                </div>
+            </div>
             <div class="sf-reasoning-box" tabindex="0"></div>
             <div class="sf-info-btns">
                 <button type="button" data-sw="left">${ICONS.prev}<span>上一条</span></button>
@@ -1519,6 +1524,54 @@
         `;
         document.body.appendChild(dirDlg);
 
+        /* ---- 统一消息与思维链编辑抽屉 ---- */
+        const editorDlg = document.createElement('dialog');
+        editorDlg.id = 'sf-editor';
+        editorDlg.className = 'sf-sheet';
+        editorDlg.innerHTML = `
+            <div class="sf-handle"></div>
+            <div class="sf-sheet-head">
+                <h2 data-editor-title>编辑消息</h2>
+                <button type="button" class="sf-x-btn" data-editor-cancel aria-label="关闭">${ICONS.close}</button>
+            </div>
+            <div class="sf-tabs sf-editor-tabs" role="tablist">
+                <button type="button" class="sf-tab active" role="tab" aria-selected="true" data-editor-tab="body">正文</button>
+                <button type="button" class="sf-tab" role="tab" aria-selected="false" data-editor-tab="reasoning">思维链</button>
+            </div>
+            <textarea class="sf-editor-area" data-editor-body placeholder="输入或编辑消息正文…"></textarea>
+            <textarea class="sf-editor-area" data-editor-reasoning hidden placeholder="输入或编辑思维链内容（留空保存可清空）…"></textarea>
+            <div class="sf-editor-meta">
+                <span data-editor-count>0 字</span>
+                <span data-editor-dirty></span>
+            </div>
+            <div class="sf-editor-foot">
+                <button type="button" class="sf-editor-btn" data-editor-cancel>取消</button>
+                <button type="button" class="sf-editor-btn is-primary" data-editor-save>保存修改</button>
+            </div>
+        `;
+        document.body.appendChild(editorDlg);
+        let editorSession = null;
+        let editorBusy = false;
+
+        function isEditorDirty() {
+            if (!editorSession) return false;
+            const bodyVal = editorDlg.querySelector('[data-editor-body]').value;
+            const reasonVal = editorDlg.querySelector('[data-editor-reasoning]').value;
+            return bodyVal !== editorSession.origBody || reasonVal !== editorSession.origReasoning;
+        }
+
+        function requestCloseEditor() {
+            if (!editorDlg.open) return;
+            if (editorBusy) return;
+            if (isEditorDirty() && editorSession && !editorSession.dirtyWarned) {
+                editorSession.dirtyWarned = true;
+                setText(editorDlg.querySelector('[data-editor-dirty]'), '再点一次取消将放弃修改');
+                showToast('有未保存的修改，再点一次取消可放弃');
+                return;
+            }
+            editorDlg.close();
+        }
+
         function openSheet(d) {
             if (!d.isConnected) document.body.appendChild(d);
             d.style.removeProperty('transform');
@@ -1531,7 +1584,7 @@
             try { d.focus({ preventScroll: true }); } catch {}
         }
 
-        [setDlg, infoDlg, dirDlg, versionsDlg, messageMenuDlg].forEach(d => {
+        [setDlg, infoDlg, dirDlg, versionsDlg, messageMenuDlg, editorDlg].forEach(d => {
             d.tabIndex = -1;
             let pullTimer = 0;
             const clearPullStyles = () => {
@@ -1544,7 +1597,10 @@
             d.addEventListener('click', e => {
                 if (e.target === d) {
                     const r = d.getBoundingClientRect();
-                    if (e.clientY < r.top || e.clientX < r.left || e.clientX > r.right) d.close();
+                    if (e.clientY < r.top || e.clientX < r.left || e.clientX > r.right) {
+                        if (d === editorDlg) requestCloseEditor();
+                        else d.close();
+                    }
                 }
             });
             let pid = null, startX = 0, startY = 0, startTime = 0, dragging = false;
@@ -1582,13 +1638,16 @@
                 try { if (d.hasPointerCapture(e.pointerId)) d.releasePointerCapture(e.pointerId); } catch {}
                 const shouldClose = e.type === 'pointerup' && (dy >= 72 || (dy >= 34 && dy / dt > 0.45));
                 const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-                if (shouldClose) {
+                if (shouldClose && !(d === editorDlg && isEditorDirty() && editorSession && !editorSession.dirtyWarned)) {
                     if (reduced) { clearPullStyles(); if (d.open) d.close(); }
                     else {
                         d.style.transition = 'transform 0.16s ease-out';
                         d.style.transform = 'translate3d(0, 100%, 0)';
                         pullTimer = setTimeout(() => { clearPullStyles(); if (d.open) d.close(); }, 160);
                     }
+                } else if (shouldClose && d === editorDlg) {
+                    clearPullStyles();
+                    requestCloseEditor();
                 } else {
                     if (reduced) clearPullStyles();
                     else {
@@ -2697,6 +2756,7 @@
                 nativeReturn.hidden = true;
                 messageMenuDlg.close();
                 versionsDlg.close();
+                editorDlg.close();
                 versionSession = null;
             }
             document.documentElement.classList.toggle('sf-lock', enabled);
@@ -3093,7 +3153,10 @@
             const thinking = infoMessage.dataset.reasoningState === 'thinking';
             setText(infoDlg.querySelector('[data-state]'), thinking ? '思考中…' : '');
 
-            const reasoning = infoMessage.querySelector('.mes_reasoning')?.textContent?.trim() || msg?.extra?.reasoning || '';
+            const editReasoningBtn = infoDlg.querySelector('[data-edit-reasoning]');
+            if (editReasoningBtn) editReasoningBtn.disabled = !msg || thinking || isHostGenerating();
+
+            const reasoning = msg?.extra?.reasoning ?? infoMessage.querySelector('.mes_reasoning')?.textContent?.trim() ?? '';
             const box = infoDlg.querySelector('.sf-reasoning-box');
             const follow = box.scrollHeight - box.clientHeight - box.scrollTop < 32;
             const txt = String(reasoning || (thinking ? '等待思维链输出…' : '此楼层暂无思维链内容。'));
@@ -3103,6 +3166,145 @@
             infoDlg.querySelector('[data-sw="left"]').disabled = !infoMessage.querySelector('.swipe_left') || swIdx <= 0;
             infoDlg.querySelector('[data-sw="right"]').disabled = !infoMessage.querySelector('.swipe_right');
         }
+
+        function syncEditorMeta() {
+            const bodyArea = editorDlg.querySelector('[data-editor-body]');
+            const reasonArea = editorDlg.querySelector('[data-editor-reasoning]');
+            const activeArea = reasonArea.hidden ? bodyArea : reasonArea;
+            const len = activeArea.value.replace(/\s+/g, '').length;
+            setText(editorDlg.querySelector('[data-editor-count]'), `${len.toLocaleString()} 字`);
+            const reasonTab = editorDlg.querySelector('[data-editor-tab="reasoning"]');
+            if (reasonTab) setText(reasonTab, reasonArea.value.trim() ? '思维链 · 有' : '思维链');
+            if (editorSession) {
+                editorSession.dirtyWarned = false;
+                setText(editorDlg.querySelector('[data-editor-dirty]'), isEditorDirty() ? '有未保存修改' : '');
+            }
+        }
+
+        function setEditorTab(tab, focusInput = false) {
+            const isReasoning = tab === 'reasoning';
+            const bodyArea = editorDlg.querySelector('[data-editor-body]');
+            const reasonArea = editorDlg.querySelector('[data-editor-reasoning]');
+            bodyArea.hidden = isReasoning;
+            reasonArea.hidden = !isReasoning;
+            editorDlg.querySelectorAll('[data-editor-tab]').forEach(btn => {
+                const on = btn.dataset.editorTab === tab;
+                btn.classList.toggle('active', on);
+                btn.setAttribute('aria-selected', String(on));
+            });
+            syncEditorMeta();
+            if (focusInput) (isReasoning ? reasonArea : bodyArea).focus();
+        }
+
+        function openUnifiedEditor(mes, initialTab = 'body') {
+            if (!mes?.isConnected) return false;
+            const ctx = window.SillyTavern?.getContext?.();
+            const mesId = Number(mes.getAttribute('mesid'));
+            const msg = ctx?.chat?.[mesId];
+            if (!ctx || !msg || typeof ctx.saveChat !== 'function' || typeof ctx.updateMessageBlock !== 'function') return false;
+            if (isHostGenerating()) {
+                showToast('请先等待当前生成结束后再编辑');
+                return true;
+            }
+            infoDlg.close();
+            dirDlg.close();
+            messageMenuDlg.close();
+            cancelTurn();
+            if (silentRead) exitSilentRead(false);
+            if (!enabled) setEnabled(true);
+            closeBars();
+            if (active !== mes) selectMessage(mes, false);
+
+            const origBody = String(msg.mes ?? '');
+            const origReasoning = String(msg.extra?.reasoning ?? mes.querySelector('.mes_reasoning')?.textContent ?? '');
+            editorSession = { mes, mesId, msg, chat: ctx.chat, origBody, origReasoning, dirtyWarned: false };
+            editorBusy = false;
+            setText(editorDlg.querySelector('[data-editor-title]'), `编辑第 ${mesId + 1} 章`);
+            editorDlg.querySelector('[data-editor-body]').value = origBody;
+            editorDlg.querySelector('[data-editor-reasoning]').value = origReasoning;
+            setEditorTab(initialTab, false);
+            openSheet(editorDlg);
+            return true;
+        }
+
+        async function saveUnifiedEditor() {
+            const session = editorSession;
+            if (!session || editorBusy) return;
+            const ctx = window.SillyTavern?.getContext?.();
+            if (!ctx || ctx.chat !== session.chat || session.chat[session.mesId] !== session.msg) {
+                showToast('消息已变化，无法保存');
+                editorDlg.close();
+                return;
+            }
+            const nextBody = editorDlg.querySelector('[data-editor-body]').value;
+            const nextReasoning = editorDlg.querySelector('[data-editor-reasoning]').value;
+            const bodyChanged = nextBody !== session.origBody;
+            const reasonChanged = nextReasoning !== session.origReasoning;
+            if (!bodyChanged && !reasonChanged) {
+                editorDlg.close();
+                return;
+            }
+            editorBusy = true;
+            const saveBtn = editorDlg.querySelector('[data-editor-save]');
+            saveBtn.disabled = true;
+            setText(saveBtn, '保存中…');
+            try {
+                const msg = session.msg;
+                if (bodyChanged) {
+                    msg.mes = nextBody;
+                    if (Array.isArray(msg.swipes) && msg.swipe_id != null && msg.swipe_id < msg.swipes.length) {
+                        msg.swipes[msg.swipe_id] = nextBody;
+                    }
+                }
+                if (reasonChanged) {
+                    msg.extra = msg.extra || {};
+                    msg.extra.reasoning = nextReasoning;
+                    if (Array.isArray(msg.swipe_info) && msg.swipe_id != null) {
+                        const swId = msg.swipe_id;
+                        msg.swipe_info[swId] = msg.swipe_info[swId] || {};
+                        msg.swipe_info[swId].extra = msg.swipe_info[swId].extra || {};
+                        msg.swipe_info[swId].extra.reasoning = nextReasoning;
+                    }
+                }
+                ctx.updateMessageBlock(session.mesId, msg);
+                try { ctx.eventSource?.emit?.(ctx.eventTypes?.MESSAGE_EDITED, session.mesId); } catch {}
+                await ctx.saveChat();
+                charCountCache.delete(session.mes);
+                flowChecked.delete(session.mes);
+                fastCloneCache = null;
+                editorSession = null;
+                editorDlg.close();
+                schedule();
+                showToast(bodyChanged && reasonChanged ? '正文与思维链已保存' : reasonChanged ? '思维链已保存' : '正文已保存');
+            } catch (err) {
+                showToast(err?.message || '保存失败，请重试');
+            } finally {
+                editorBusy = false;
+                saveBtn.disabled = false;
+                setText(saveBtn, '保存修改');
+            }
+        }
+
+        editorDlg.addEventListener('close', () => { editorSession = null; editorBusy = false; });
+        editorDlg.addEventListener('cancel', e => {
+            if (isEditorDirty() && editorSession && !editorSession.dirtyWarned) {
+                e.preventDefault();
+                requestCloseEditor();
+            }
+        });
+        editorDlg.addEventListener('input', syncEditorMeta);
+        editorDlg.addEventListener('keydown', e => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                saveUnifiedEditor();
+            }
+        });
+        editorDlg.addEventListener('click', e => {
+            const tabBtn = e.target.closest('[data-editor-tab]');
+            if (tabBtn) { setEditorTab(tabBtn.dataset.editorTab, true); return; }
+            if (e.target.closest('[data-editor-cancel]')) { requestCloseEditor(); return; }
+            if (e.target.closest('[data-editor-save]')) { saveUnifiedEditor(); return; }
+        });
 
         infoBtn.addEventListener('click', e => {
             e.stopPropagation();
@@ -3118,6 +3320,10 @@
         infoDlg.querySelector('[data-close]').addEventListener('click', () => infoDlg.close());
         infoDlg.addEventListener('close', () => { clearInterval(infoTimer); infoTimer = null; infoMessage = null; });
         infoDlg.addEventListener('click', e => {
+            if (e.target.closest('[data-edit-reasoning]') && infoMessage) {
+                if (!openUnifiedEditor(infoMessage, 'reasoning')) showToast('当前消息暂不支持编辑思维链');
+                return;
+            }
             const quick = e.target.closest('[data-swipe]');
             if (quick && infoMessage && !quick.disabled) {
                 openVersions(infoMessage);
@@ -3161,6 +3367,7 @@
         });
 
         function openNativeEditor(mes) {
+            if (openUnifiedEditor(mes, 'body')) return;
             const native = mes?.querySelector('.mes_edit');
             if (!mes?.isConnected || !native || native.matches(':disabled,[aria-disabled="true"],.disabled')) return;
             if (chat.querySelector('#curEditTextarea, .edit_textarea')) {
@@ -3181,6 +3388,8 @@
             syncNativePanels();
             setTimeout(() => {
                 if (enabled && nativeMessageSession === mes && native.isConnected) {
+                    const rDetails = mes.querySelector('.mes_reasoning_details');
+                    if (rDetails && rDetails.tagName === 'DETAILS') rDetails.open = true;
                     watchNativeTools(mes, 'edit');
                     native.click();
                 } else if (nativeMessageSession === mes) finishNativeTools();
@@ -3918,6 +4127,7 @@
                 if (dirDlg.open) dirDlg.close();
                 messageMenuDlg.close();
                 versionsDlg.close();
+                editorDlg.close();
                 versionSession = null;
                 nativeMessageSession = null;
                 nativeReturn.hidden = true;
