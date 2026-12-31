@@ -3735,10 +3735,11 @@
                 remove.type = 'button';
                 remove.className = 'sf-dir-delete';
                 remove.dataset.deleteMessage = mes.getAttribute('mesid');
-                remove.title = `删除第 ${chapNum} 章消息`;
+                const id = chapNum - 1;
+                const totalNow = context?.chat?.length || totalChaptersCount(list);
+                remove.title = chapNum < totalNow ? `删除第 ${chapNum} 章及之后消息` : `删除第 ${chapNum} 章消息`;
                 remove.setAttribute('aria-label', remove.title);
                 remove.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>';
-                const id = chapNum - 1;
                 const message = context?.chat?.[id];
                 remove.disabled = typeof context?.deleteMessage !== 'function' || deletingChapter;
                 remove.addEventListener('click', async () => {
@@ -3748,16 +3749,29 @@
                         renderDirectory();
                         return;
                     }
-                    if (ctx.isGenerating?.() || chat.querySelector('#curEditTextarea, .edit_textarea')) {
+                    if (ctx.isGenerating?.() || chat.querySelector('#curEditTextarea, .edit_textarea') || editorDlg.open) {
                         window.alert('请先结束生成或编辑，再删除消息。');
                         return;
                     }
-                    if (!window.confirm(`确定删除第 ${chapNum} 章的整条消息及其所有版本吗？此操作无法撤销。`)) return;
+                    const total = ctx.chat.length;
+                    const count = Math.max(1, total - id);
+                    const confirmText = count > 1
+                        ? `确定删除第 ${chapNum} 章及之后的全部消息（第 ${chapNum} ~ ${total} 章，共 ${count} 条）吗？此操作无法撤销。`
+                        : `确定删除第 ${chapNum} 章的整条消息及其所有版本吗？此操作无法撤销。`;
+                    if (!window.confirm(confirmText)) return;
                     deletingChapter = true;
-                    remove.disabled = true;
+                    dirDlg.querySelectorAll('.sf-dir-delete').forEach(b => b.disabled = true);
                     try {
-                        // Delete this message only, including its swipes, via ST's save path.
-                        await ctx.deleteMessage(id, undefined, false, false);
+                        // Delete from the tail down to id so indices stay stable across every ST version.
+                        for (let targetId = total - 1; targetId >= id; targetId--) {
+                            await ctx.deleteMessage(targetId, undefined, false, false);
+                        }
+                        if (active && !chat.contains(active)) {
+                            active = null;
+                            page = 0;
+                            activeIndex = Math.max(0, messages().length - 1);
+                        }
+                        showToast(count > 1 ? `已删除第 ${chapNum} ~ ${total} 章（共 ${count} 条）` : `已删除第 ${chapNum} 章`);
                     } catch (error) {
                         window.alert(error.message || '删除失败，请重试');
                     } finally {

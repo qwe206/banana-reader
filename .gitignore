@@ -1,0 +1,6 @@
+# Temporary headless browser profiles created during testing
+.test-edge-*/
+.test-chrome-*/
+
+# Review screenshots & local benchmark artifacts
+.impeccable/review/
